@@ -25,6 +25,11 @@ module kelmIO
   private
 
   integer                       , public :: io_type
+  ! The component's netCDF format (PIO_NETCDF_FORMAT / LND_PIO_NETCDF_FORMAT),
+  ! to OR into the mode of every file kELM creates, as ELM's
+  ! ncd_pio_createfile does. Without it PIO_createfile makes a classic
+  ! (CDF-1) file, whose 2 GB variable limit a 16M-cell grid exceeds.
+  integer                       , public :: io_format = 0
   type(iosystem_desc_t), pointer, public :: pio_subsystem
 
   public :: kelm_pio_init
@@ -39,7 +44,7 @@ contains
     ! Grab the PIO subsystem the driver set up for this component instance.
     !
     ! !USES:
-    use shr_pio_mod, only : shr_pio_getiosys, shr_pio_getiotype
+    use shr_pio_mod, only : shr_pio_getiosys, shr_pio_getiotype, shr_pio_getioformat
     !
     implicit none
     !
@@ -47,6 +52,7 @@ contains
 
     pio_subsystem => shr_pio_getiosys(inst_name)
     io_type       =  shr_pio_getiotype(inst_name)
+    io_format     =  shr_pio_getioformat(inst_name)
 
   end subroutine kelm_pio_init
 
