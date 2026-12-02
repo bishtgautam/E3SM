@@ -52,7 +52,8 @@ module kelmKokkosStateMod
                                patch_wtcol
   use kelmSurfaceStateMod , only : surface_state_built, patch_lai, patch_sai, &
                                     patch_height_top, &
-                               col_soil_color, col_albsat, col_albdry
+                               col_soil_color, col_albsat, col_albdry, col_pct_clay
+  use shr_dust_mod   , only : dust_emis_scheme
   use kelmSurfdataMod, only : topo_std, topo_slope, monthly_lai, monthly_sai, &
                                monthly_height_top, monthly_height_bot, &
                                top_stdev_elev, top_sky_view, top_terrain_config, &
@@ -111,6 +112,7 @@ module kelmKokkosStateMod
                                kELMSetFracH2osfc, kELMSetFracSnoEff, &
                                kELMSetDoCapsnow, &
                                kELMSetWatsat, kELMSetBsw, kELMSetSucsat, &
+                               kELMSetDustEmisScheme, kELMSetDustSoilStatics, &
                                kELMSetWatfc, kELMSetDz, kELMSetTSoisno, &
                                kELMSetH2osoiLiq, kELMSetH2osoiIce, &
                                kELMSetSmpmin, kELMSetTH2osfc, &
@@ -675,6 +677,27 @@ contains
     ! zldis = z0mg in BareGroundFluxes, so log(zldis/z0mg) = 0 and ustar
     ! divided by zero. It is crossed each step instead, with the rest of the
     ! forcing.
+
+    ! Dust (ELM DUSTMod): the driver's emission scheme (shr_dust_nl, read by
+    ! seq_flds_set on every rank), and the two clay statics of SoilStateType
+    ! InitTimeConst from the top soil layer's clay -- after the 1% fix for
+    ! zero sand and clay, which ELM applies to clay3d in place before it.
+    ! ELM: SoilStateType :: gwc_thr_col, mss_frc_cly_vld_col
+    call kELMSetDustEmisScheme(elm, dust_emis_scheme, ierr)
+    call check(ierr, subname, 'DustEmisScheme')
+    block
+      real(r8), allocatable :: gwc(:), mss(:)
+      integer :: kd
+      allocate(gwc(n_kokkos_col), mss(n_kokkos_col))
+      do kd = 1, n_kokkos_col
+         gwc(kd) = 0.17_r8 + 0.14_r8 * col_pct_clay(col_of_kcol(kd), 1) * 0.01_r8
+         mss(kd) = min(col_pct_clay(col_of_kcol(kd), 1) * 0.01_r8, 0.20_r8)
+      end do
+      call kELMSetDustSoilStatics(elm, gwc, mss, n_kokkos_col, ierr)
+      call check(ierr, subname, 'DustSoilStatics')
+      deallocate(gwc, mss)
+    end block
+    if (iam == 0) write(logunit,*) subname,'dust_emis_scheme = ', dust_emis_scheme
 
     write(logunit,*) subname,'rank ',iam,' seeded watsat/bsw/sucsat/watfc (', &
                      nlevgrnd,' layers) and dz/t_soisno/h2osoi_liq/h2osoi_ice (', &

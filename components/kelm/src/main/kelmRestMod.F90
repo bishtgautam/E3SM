@@ -416,7 +416,9 @@ contains
     ! The coupler export table a restart carries (rst:lnd2atm), by local
     ! cell, for a continue run's export at init: the state itself is read
     ! later, at the top of the first kelm_run. found is false for a restart
-    ! written before the table existed. Collective.
+    ! written before the table existed. A table narrower than NL2A (written
+    ! before the dust fields, which come last) fills its own fields; the rest
+    ! stay 0. Collective.
     !
     type(kELMType) , intent(in)  :: elm
     character(len=*), intent(in)  :: fname
@@ -427,7 +429,7 @@ contains
     type(file_desc_t) :: file
     type(var_desc_t)  :: vdesc
     type(field_t), allocatable :: f(:)
-    integer :: nfld, ierr, e, k
+    integer :: nfld, ierr, e, k, ndims_v, dimids(2), nl2a_file
     real(c_double), allocatable :: buf(:)
     character(len=*), parameter :: subname = '(kelm_rest_read_lnd2atm) '
 
@@ -441,12 +443,19 @@ contains
     found = (ierr == PIO_NOERR)
     if (found) then
        if (.not. kmap(KIND_CELL)%built) call build_kindmap(KIND_CELL, ncell, ncell, ncell_global)
-       allocate(buf(max(ncell*NL2A, 1)))
-       call PIO_read_darray(file, vdesc, dec_iodesc(decomp_for(KIND_CELL, NL2A)), buf, ierr)
+       ierr = PIO_inq_varndims(file, vdesc, ndims_v)
+       if (ierr /= PIO_NOERR .or. ndims_v /= 2) &
+            call shr_sys_abort(subname//'ERROR: rst:lnd2atm is not (field, cell)')
+       ierr = PIO_inq_vardimid(file, vdesc, dimids)
+       ierr = PIO_inq_dimlen(file, dimids(1), nl2a_file)
+       if (nl2a_file > NL2A) &
+            call shr_sys_abort(subname//'ERROR: rst:lnd2atm has more fields than this build')
+       allocate(buf(max(ncell*nl2a_file, 1)))
+       call PIO_read_darray(file, vdesc, dec_iodesc(decomp_for(KIND_CELL, nl2a_file)), buf, ierr)
        if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: read rst:lnd2atm')
        do e = 1, ncell
-          do k = 1, NL2A
-             tab(e, k) = buf((e-1)*NL2A + k)
+          do k = 1, nl2a_file
+             tab(e, k) = buf((e-1)*nl2a_file + k)
           end do
        end do
        deallocate(buf)

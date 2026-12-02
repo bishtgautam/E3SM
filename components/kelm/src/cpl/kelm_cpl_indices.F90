@@ -86,7 +86,7 @@ module kelm_cpl_indices
   integer, public :: index_l2x_Fall_evap   = 0  ! evaporation (kg/m2/s)
   integer, public :: index_l2x_Fall_swnet  = 0  ! net shortwave absorbed (W/m2)
   integer, public :: index_l2x_Sl_u10withgusts = 0 ! 10m wind with gustiness (m/s); not produced
-  integer, public :: index_l2x_Fall_flxdst1 = 0  ! dust flux, 4 bins (kg/m2/s); not produced
+  integer, public :: index_l2x_Fall_flxdst1 = 0  ! dust flux, 4 bins (kg/m2/s); DUSTMod
   integer, public :: index_l2x_Fall_flxdst2 = 0
   integer, public :: index_l2x_Fall_flxdst3 = 0
   integer, public :: index_l2x_Fall_flxdst4 = 0

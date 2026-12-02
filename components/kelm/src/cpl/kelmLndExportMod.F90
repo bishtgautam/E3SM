@@ -10,7 +10,7 @@ module kelmLndExportMod
   ! lnd_export signs and units, line for line.
   !
   ! Fields kELM does not produce are zero, and say so in lnd.log at init:
-  ! dust (Fall_flxdst1..4) and Sl_u10withgusts are not supported;
+  ! Sl_u10withgusts is not supported;
   ! Flrl_Tqsur/Tqsub (MOSART heat only) are not produced yet. Fields that only exist when a
   ! process kELM does not model is configured (dry deposition, MEGAN,
   ! methane, NH3, soil water to the atmosphere, sediment) abort at init.
@@ -50,7 +50,9 @@ module kelmLndExportMod
                         L_LH = 12, L_SH = 13, L_EVAP = 14, L_FSA = 15, &
                         L_QSUR = 16, L_QSURP = 17, L_QSUB = 18, L_QSUBP = 19, &
                         L_QGWL = 20, L_QICE = 21, L_COSZEN = 22, &
-                        L_FV = 23, L_U10 = 24, NFIELD = 24
+                        L_FV = 23, L_U10 = 24, &
+                        L_FLXDST1 = 25, L_FLXDST2 = 26, L_FLXDST3 = 27, L_FLXDST4 = 28, &
+                        NFIELD = 28
 
   real(r8), allocatable :: lnd2atm(:,:)   ! (n_kokkos_col, NFIELD), lnd2atm's sign
   integer , allocatable :: cell_of_kcol(:) ! natural column -> local cell (l2x index)
@@ -137,10 +139,11 @@ contains
     if (masterproc) then
        write(logunit,*) subname,'l2x fields filled: Sl_t Sl_snowh Sl_avsdr Sl_anidr Sl_avsdf ', &
             'Sl_anidf Sl_tref Sl_qref Sl_ram1 Sl_fv Sl_u10 Fall_taux Fall_tauy Fall_lat Fall_sen Fall_lwup ', &
-            'Fall_evap Fall_swnet Flrl_rofsur Flrl_rofsub Flrl_rofgwl Flrl_rofi coszen_str'
+            'Fall_evap Fall_swnet Flrl_rofsur Flrl_rofsub Flrl_rofgwl Flrl_rofi coszen_str ', &
+            'Fall_flxdst1..4'
        write(logunit,*) subname,'l2x fields zero, as ELM sends them in SP without irrigation: ', &
             'Flrl_wslake Flrl_demand Flrl_rofdto Fall_fco2_lnd Flrl_inundinf'
-       write(logunit,*) subname,'l2x fields zero, NOT PRODUCED by kELM: Fall_flxdst1..4 and ', &
+       write(logunit,*) subname,'l2x fields zero, NOT PRODUCED by kELM: ', &
             'Sl_u10withgusts (not supported); Flrl_Tqsur Flrl_Tqsub (not yet)'
        call shr_sys_flush(logunit)
     end if
@@ -204,6 +207,11 @@ contains
        l2x(index_l2x_Flrl_rofsub,i) = lnd2atm(kc,L_QSUB) + lnd2atm(kc,L_QSUBP)
        l2x(index_l2x_Flrl_rofgwl,i) = lnd2atm(kc,L_QGWL)
        l2x(index_l2x_coszen_str,i)  = lnd2atm(kc,L_COSZEN)
+       ! ELM: lnd_export, dust emission [+ = to atm] as a flux into the surface
+       l2x(index_l2x_Fall_flxdst1,i) = -lnd2atm(kc,L_FLXDST1)
+       l2x(index_l2x_Fall_flxdst2,i) = -lnd2atm(kc,L_FLXDST2)
+       l2x(index_l2x_Fall_flxdst3,i) = -lnd2atm(kc,L_FLXDST3)
+       l2x(index_l2x_Fall_flxdst4,i) = -lnd2atm(kc,L_FLXDST4)
     end do
 
     ! A missing value reaching the coupler is a bug in the rules above.

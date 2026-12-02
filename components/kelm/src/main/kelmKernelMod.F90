@@ -107,7 +107,7 @@ module kelmKernelMod
 
   ! Driver order. This is the order the kernels run in, and the order they
   ! should be activated in. It is ELM's driver order, not alphabetical.
-  integer, parameter, public :: NKERNEL = 23
+  integer, parameter, public :: NKERNEL = 24
 
   !--------------------------------------------------------------------------
   ! ELM'S DRIVER ORDER, TAKEN FROM elm_driver.F90 RATHER THAN REASONED OUT.
@@ -183,6 +183,9 @@ module kelmKernelMod
   ! ColWaterBalanceCheck: ELM runs it after the hydrology is finished
   ! (elm_driver.F90:1333). Dispatched last below, whatever the token order.
   integer, parameter, public :: K_BALANCECHK  = 23
+  ! DustEmission and DustDryDep: ELM runs them after LakeFluxes, before
+  ! LakeTemperature (elm_driver.F90). Diagnostic: no water or energy moves.
+  integer, parameter, public :: K_DUST        = 24
 
   character(len=16), parameter, public :: kernel_name(NKERNEL) = [ &
        'canhydro        ', 'cansunshade     ', 'surfrad         ', &
@@ -192,7 +195,8 @@ module kelmKernelMod
        'surfrunoff      ', 'rootwater       ', 'soilwater       ', &
        'lakehydro       ', 'hydrodrain      ', &
        'snowwater       ', 'snowlayers      ', 'watertable      ', &
-       'snowage         ', 'begwaterbal     ', 'balancecheck    ' ]
+       'snowage         ', 'begwaterbal     ', 'balancecheck    ', &
+       'dust            ' ]
 
   !--------------------------------------------------------------------------
   ! Per-kernel water budget.
@@ -534,6 +538,11 @@ contains
        ! What is missing is small and specific: micro_sigma and n_melt, which
        ! ELM derives in initVerticalMod from SLOPE and STD_ELEV -- both present
        ! on surfdata, neither yet read by kelmSurfdataMod.
+       why = ' '
+
+    case (K_DUST)
+       ! Reads the flux kernels' fv, u10 and ram1, the soil state and the
+       ! clay statics kelm_dust_init pushes. Runs with whatever is active.
        why = ' '
 
     case default
