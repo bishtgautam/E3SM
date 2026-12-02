@@ -200,6 +200,7 @@ surface record is indexed by landunit); glacier state restarts (`GLCCOL`).
 Wetland will never be supported (owner, 2026-11-22), nor crop: init aborts
 on either. Glacier MEC, the firn model and CISM coupling are not supported.
 ELM's default-h0 `QSNOMELT_LYR` (levsno) is not written for any surface.
+`Sl_u10withgusts` and `Flrl_Tqsur`/`Flrl_Tqsub` are exported as 0.
 
 ## The urban surface
 
@@ -332,6 +333,45 @@ driven from `src/main/kelmGlacierMod.F90` and stepped by
   construction.
 - Twins: `cime/scripts/glc_gla.sh` / `glc_gla_kelm.sh` (`gla20`, `gla100`),
   surfdata from `tools/make_glacier_surfdata.py`. Restart kind `glccol`.
+
+## Dust (DUSTMod, since 2026-12-02)
+
+`biogeochem/DUSTData.h`, `DUSTImpl.h`, `DUST.cpp`. One step entry,
+`kELMComputeDust` (kernel token `dust`, `KELM_K_DUST`), runs after LakeFluxes
+and before LakeTemperature, where `elm_driver` calls DustEmission and
+DustDryDep.
+
+- **Two 10-m winds.** `fvdiag.u10_elm` is FrictionVelocity's u10, which goes
+  to the coupler as `Sl_u10`. `fvdiag.u10` is ELM's `u10_patch`, the wind the
+  dust model uses. It comes from the momentum stability term `fm`, averaged
+  across the stability iterations: the first iteration sets it, and each later
+  one averages. `ComputeU10Dust` in `FrictionVelocity.h` computes it, and
+  BareGroundFluxes and CanopyFluxes store it, for natural patches only. Do not
+  merge the two winds: they differ at every step.
+- **Scheme.** `dust_emis_scheme` (1 Zender, 2 Kok et al. 2014) is the
+  driver's (`shr_dust_nl` in `drv_in`, `./xmlchange dust_emis_scheme=2`), read
+  from `shr_dust_mod` in `kelmKokkosStateMod` and pushed with
+  `kELMSetDustEmisScheme`. `InitDustVars` runs on the host per scheme.
+- **Clay statics** `gwc_thr` and `mss_frc_cly_vld` come from `col_pct_clay(c,1)`,
+  after the 1% fix for zero sand and clay. ELM applies that fix to `clay3d` in
+  place before SoilStateType uses it, so raw `pct_clay` would be wrong on
+  those cells.
+- **Surfaces.** Emission is computed on natural patches only; every other
+  surface's emission is the 0 ELM writes. Dry deposition runs on all surfaces:
+  natural, glacier, lake, and urban per landunit (ELM's urban `fv`/`ram1` are
+  landunit values).
+- **Not restarted.** Dust state lives outside `data_types/` (ELM restarts
+  nothing for dust), so the restart registry never sees it.
+- **Output.** The export is `Fall_flxdst1..4 = -FLXDST`. These are the last
+  four fields of the lnd2atm table, and `kelm_rest_read_lnd2atm` reads a
+  narrower `rst:lnd2atm` from older restarts. History: `DSTFLXT` (default h0;
+  0 over lake, urban and glacier), plus `DPVLTRB1..4` and `LND_FRC_DUST_MBL`
+  (inactive by default). ELM writes `U10_DUST`/`FV`/`RAM1` only under `use_cn`,
+  so kELM does not register them.
+- **Validation.** `test_dust_val` replays `dust_in`/`dust_out` (in-repo
+  `tests/data/dust_ref_*.bin`). The bgflux and canflx replays grade `u10`.
+  Pamir soils are never wetter than `gwc_thr`, so a `gwc_thr` perturbation goes
+  unnoticed there; the negative control perturbs clay instead.
 
 ## Restarts
 
