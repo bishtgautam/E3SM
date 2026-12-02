@@ -1465,6 +1465,7 @@ contains
             call diag_snapshot_1d('canflx_out:h2ocan', h2ocan(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('canflx_out:taux', taux(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('canflx_out:tauy', tauy(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('canflx_out:u10', frictionvel_vars%u10_patch(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('canflx_out:eflx_sh_veg', eflx_sh_veg(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('canflx_out:eflx_sh_grnd', eflx_sh_grnd(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('canflx_out:eflx_sh_snow', eflx_sh_snow(bounds%begp:bounds%endp), np)

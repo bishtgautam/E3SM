@@ -526,6 +526,7 @@ contains
             call diag_snapshot_1d('bgflux_out:t_ref2m_r', t_ref2m_r(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('bgflux_out:rh_ref2m_r', rh_ref2m_r(bounds%begp:bounds%endp), np)
             call diag_snapshot_1d('bgflux_out:ram1', ram1(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('bgflux_out:u10', frictionvel_vars%u10_patch(bounds%begp:bounds%endp), np)
          end block
       end if
 

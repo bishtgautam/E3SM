@@ -33,6 +33,9 @@ module DUSTMod
   use VegetationType       , only : veg_pp
   use shr_dust_mod         , only : dust_emis_scheme
   use spmdMod              , only : masterproc
+  use ElmDiagnostics       , only : diag_enabled, diag_snapshot_1d, &
+                                    diag_snapshot_int_1d, diag_snapshot_logical_1d, &
+                                    diag_snapshot_scalar
   !
   ! !PUBLIC TYPES
   implicit none
@@ -298,6 +301,62 @@ contains
          flx_mss_vrt_dst_tot => dust_vars%flx_mss_vrt_dst_tot_patch    & ! Output: [real(r8) (:)   ]  total dust flux back to atmosphere (pft)
          )
 
+      ! ── DustEmission diagnostics: INPUTS (kELM replay, test_dust_val) ──
+      if (diag_enabled) then
+         block
+            integer :: np, nc, nt, k
+            logical :: nolake(bounds%begp:bounds%endp)
+            integer :: ityp(bounds%begp:bounds%endp)
+            np = bounds%endp - bounds%begp + 1
+            nc = bounds%endc - bounds%begc + 1
+            nt = bounds%endt - bounds%begt + 1
+            nolake(:) = .false.
+            do fp = 1, num_nolakep
+               nolake(filter_nolakep(fp)) = .true.
+            end do
+            do p = bounds%begp, bounds%endp
+               ityp(p) = lun_pp%itype(veg_pp%landunit(p))
+            end do
+            call diag_snapshot_scalar('dust_in:dust_emis_scheme', real(dust_emis_scheme, r8))
+            call diag_snapshot_scalar('dust_in:tmp1', tmp1)
+            call diag_snapshot_scalar('dust_in:dns_aer', dns_aer)
+            do k = 1, ndst
+               call diag_snapshot_scalar('dust_in:dmt_vwr'//achar(48+k), dmt_vwr(k))
+               call diag_snapshot_scalar('dust_in:stk_crc'//achar(48+k), stk_crc(k))
+               do m = 1, dst_src_nbr
+                  call diag_snapshot_scalar('dust_in:ovr_src_snk_mss'//achar(48+m)//achar(48+k), &
+                       ovr_src_snk_mss(m,k))
+               end do
+            end do
+            call diag_snapshot_logical_1d('dust_in:nolake', nolake, np)
+            call diag_snapshot_logical_1d('dust_in:active', veg_pp%active(bounds%begp:bounds%endp), np)
+            call diag_snapshot_logical_1d('dust_in:soilcrop', &
+                 veg_pp%is_on_soil_col(bounds%begp:bounds%endp) .or. &
+                 veg_pp%is_on_crop_col(bounds%begp:bounds%endp), np)
+            call diag_snapshot_int_1d('dust_in:lun_itype', ityp, np)
+            call diag_snapshot_int_1d('dust_in:patch_column', veg_pp%column(bounds%begp:bounds%endp) - bounds%begc + 1, np)
+            call diag_snapshot_int_1d('dust_in:patch_landunit', veg_pp%landunit(bounds%begp:bounds%endp) - bounds%begl + 1, np)
+            call diag_snapshot_int_1d('dust_in:patch_topounit', veg_pp%topounit(bounds%begp:bounds%endp) - bounds%begt + 1, np)
+            call diag_snapshot_1d('dust_in:wtlunit', veg_pp%wtlunit(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:tlai', tlai(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:tsai', tsai(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:fv', fv(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:u10', u10(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:ram1', frictionvel_vars%ram1_patch(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_in:frac_sno', frac_sno(bounds%begc:bounds%endc), nc)
+            call diag_snapshot_1d('dust_in:h2osoi_vol1', h2osoi_vol(bounds%begc:bounds%endc,1), nc)
+            call diag_snapshot_1d('dust_in:h2osoi_liq1', h2osoi_liq(bounds%begc:bounds%endc,1), nc)
+            call diag_snapshot_1d('dust_in:h2osoi_ice1', h2osoi_ice(bounds%begc:bounds%endc,1), nc)
+            call diag_snapshot_1d('dust_in:watsat1', watsat(bounds%begc:bounds%endc,1), nc)
+            call diag_snapshot_1d('dust_in:gwc_thr', gwc_thr(bounds%begc:bounds%endc), nc)
+            call diag_snapshot_1d('dust_in:mss_frc_cly_vld', mss_frc_cly_vld(bounds%begc:bounds%endc), nc)
+            call diag_snapshot_1d('dust_in:mbl_bsn_fct', mbl_bsn_fct(bounds%begc:bounds%endc), nc)
+            call diag_snapshot_1d('dust_in:forc_rho', forc_rho(bounds%begt:bounds%endt), nt)
+            call diag_snapshot_1d('dust_in:forc_pbot', top_as%pbot(bounds%begt:bounds%endt), nt)
+            call diag_snapshot_1d('dust_in:forc_t', top_as%tbot(bounds%begt:bounds%endt), nt)
+         end block
+      end if
+
       ttlai(bounds%begp : bounds%endp) = 0._r8
       ! make lai average at landunit level
       do fp = 1,num_nolakep
@@ -531,6 +590,20 @@ contains
          end do
       end do
 
+      ! ── DustEmission diagnostics: OUTPUTS ──
+      if (diag_enabled) then
+         block
+            integer :: np, k
+            np = bounds%endp - bounds%begp + 1
+            call diag_snapshot_1d('dust_out:lnd_frc_mbl', lnd_frc_mbl(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_out:flx_mss_vrt_dst_tot', flx_mss_vrt_dst_tot(bounds%begp:bounds%endp), np)
+            do k = 1, ndst
+               call diag_snapshot_1d('dust_out:flx_mss_vrt_dst'//achar(48+k), &
+                    flx_mss_vrt_dst(bounds%begp:bounds%endp,k), np)
+            end do
+         end block
+      end if
+
     end associate
 
   end subroutine DustEmission
@@ -671,6 +744,18 @@ contains
             vlc_trb_4(p) = vlc_trb(p,4)
          end if
       end do
+
+      ! ── DustDryDep diagnostics: OUTPUTS (inputs are dust_in's) ──
+      if (diag_enabled) then
+         block
+            integer :: np
+            np = bounds%endp - bounds%begp + 1
+            call diag_snapshot_1d('dust_out:vlc_trb1', vlc_trb_1(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_out:vlc_trb2', vlc_trb_2(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_out:vlc_trb3', vlc_trb_3(bounds%begp:bounds%endp), np)
+            call diag_snapshot_1d('dust_out:vlc_trb4', vlc_trb_4(bounds%begp:bounds%endp), np)
+         end block
+      end if
 
     end associate
 
