@@ -7,8 +7,13 @@ copied byte for byte; the header is kept. Timesteps 0 and 1 are always kept:
 the tests' topology discovery reads colmeta and several fixtures read their
 layout from timestep 1.
 
+An optional fifth argument keeps only the records of the named routines (a
+comma-separated list of label prefixes before the ':', e.g.
+"dust,bgflux,canflx"); colmeta, forcing and surfrad records, which the
+fixtures read their topology from, are always kept.
+
 Usage:
-    cut_diag_binary.py <in.bin> <out.bin> <first_ts> <last_ts>
+    cut_diag_binary.py <in.bin> <out.bin> <first_ts> <last_ts> [routines]
 """
 import struct
 import sys
@@ -17,10 +22,13 @@ MAGIC = b"ELMDIAG1"
 
 
 def main():
-    if len(sys.argv) != 5:
+    if len(sys.argv) not in (5, 6):
         sys.exit(__doc__)
     src, dst = sys.argv[1], sys.argv[2]
     first, last = int(sys.argv[3]), int(sys.argv[4])
+    keep = None
+    if len(sys.argv) == 6:
+        keep = set(sys.argv[5].split(",")) | {"colmeta", "forcing", "surfrad"}
     kept = dropped = 0
     with open(src, "rb") as f, open(dst, "wb") as g:
         if f.read(8) != MAGIC:
@@ -51,7 +59,11 @@ def main():
                 rec += nb + f.read(4 * struct.unpack("<i", nb)[0])
             else:
                 sys.exit(f"{src}: unknown ndims {nd} at timestep {ts}")
-            if ts in (0, 1) or first <= ts <= last:
+            routine = rec[4:4 + label_len].split(b":")[0].strip().decode()
+            if keep is not None and routine.split("_")[0] not in keep \
+                    and routine not in keep:
+                dropped += 1
+            elif ts in (0, 1) or first <= ts <= last:
                 g.write(rec)
                 kept += 1
             else:
