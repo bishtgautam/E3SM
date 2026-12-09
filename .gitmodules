@@ -26,8 +26,8 @@
 	branch = e3sm-master
 [submodule "cime"]
 	path = cime
-	url = git@github.com:ESMCI/cime.git
-	branch = master
+	url = git@github.com:bishtgautam/cime.git
+	branch = bishtgautam/kelm-uses-kokkos
 [submodule "externals/ekat"]
         path = externals/ekat
         url = git@github.com:E3SM-Project/EKAT.git
