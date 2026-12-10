@@ -13,6 +13,19 @@
     <desc>Name of land component</desc>
   </entry>
 
+  <entry id="KELM_EXEC_SPACE">
+    <type>char</type>
+    <valid_values>device,host</valid_values>
+    <default_value>device</default_value>
+    <group>build_component_kelm</group>
+    <file>env_build.xml</file>
+    <desc>Kokkos execution space for kELM's kernels. device (the default)
+      uses Kokkos's default execution space, the GPU on a GPU machine. host
+      runs kELM on the CPU cores through Kokkos's host execution space, while
+      the components that share the Kokkos runtime (e.g. EAMxx) stay on the
+      GPU. A change needs ./case.build --clean-all.</desc>
+  </entry>
+
   <entry id="KELM_NAMELIST_OPTS">
     <type>char</type>
     <valid_values></valid_values>

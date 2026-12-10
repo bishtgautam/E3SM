@@ -63,6 +63,15 @@ def buildlib(bldroot, installpath, case):
     with open(os.path.join(casebuild, "kelmconf", "CIME_cppdefs"), "w") as fd:
         fd.write("")
 
+    #-------------------------------------------------------
+    # KELM_EXEC_SPACE=host builds kELM's kernels for the CPU (KELM_USE_HOST
+    # in the kELM library); components/cmake/build_model.cmake reads it.
+    #-------------------------------------------------------
+    exec_space = case.get_value("KELM_EXEC_SPACE") or "device"
+    expect(exec_space in ("device", "host"),
+           "KELM_EXEC_SPACE must be device or host, not {}".format(exec_space))
+    return " -DKELM_EXEC_SPACE={} ".format(exec_space)
+
 ###############################################################################
 def _main_func():
 ###############################################################################

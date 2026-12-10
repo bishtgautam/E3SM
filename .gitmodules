@@ -82,4 +82,4 @@
 [submodule "components/kelm/external_models/kelm"]
 	path = components/kelm/external_models/kelm
 	url = git@github.com:bishtgautam/kelm.git
-	branch = bishtgautam/kokkos-init-guard
+	branch = bishtgautam/host-exec-space

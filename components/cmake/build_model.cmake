@@ -388,6 +388,15 @@ macro(build_model COMP_CLASS COMP_NAME)
         # executable would want a shared pacer target instead.
         set(KELM_PACER_DIR "${PROJECT_SOURCE_DIR}/../share/pacer")
         set(KELM_GPTL_INCLUDE_DIRS "${INSTALL_SHAREDPATH}/include")
+        # KELM_EXEC_SPACE (env_build.xml, passed by kelm's buildlib_cmake):
+        # host runs kELM's kernels on the CPU while EAMxx and RDycore keep
+        # the GPU, all through the one Kokkos runtime.
+        if (KELM_EXEC_SPACE STREQUAL "host")
+          set(KELM_USE_HOST ON)
+        else()
+          set(KELM_USE_HOST OFF)
+        endif()
+        message(STATUS "kELM: KELM_EXEC_SPACE=${KELM_EXEC_SPACE}")
         add_subdirectory(${KELM_LIB_DIR} kelm-lib)
         # kelm         -> libkelm.a         (C++ kernels + C API)
         # kelm_fortran -> libkelm_fortran.a (iso_c_binding wrappers; supplies
