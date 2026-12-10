@@ -158,6 +158,18 @@ module elm_varctl
   ! Other subgrid logic
   !----------------------------------------------------------
 
+  ! true => allocate urban landunits everywhere where we have valid urban data (0-weight
+  !         urban landunits are allocated but inactive unless all_active is true)
+  ! false => only allocate urban landunits with non-zero weight (saves memory; requires a
+  !          finidat file generated with the same setting)
+  logical, public :: run_zero_weight_urban = .true.
+
+  ! true => each natural vegetation landunit has one PFT, the one PFT_TYPE on
+  !         fsurdat names, carrying the whole PCT_NAT_PFT sum (1 where the
+  !         landunit has vegetation data, 0 elsewhere); the other PFTs get zero
+  !         weight and stay inactive
+  logical, public :: use_single_pft = .false.
+
   ! true => make ALL patches, cols & landunits active (even if weight is 0)
   logical, public :: all_active = .false.
   !$acc declare copyin(all_active)
@@ -402,6 +414,7 @@ module elm_varctl
   character(len = SHR_KIND_CS), public :: precip_downscaling_method  = 'ERMM' ! Precip downscaling method values can be ERMM or FNM
   logical, public :: use_lake_wat_storage = .false.
   logical, public :: use_top_solar_rad   = .false.  ! TOP : sub-grid topographic effect on surface solar radiation
+  logical, public :: use_surfdata_soil_albedo = .false.  ! read ALBSAT_* and ALBDRY_* from fsurdat instead of using SOIL_COLOR classes
   logical, public :: use_finetop_rad     = .false.  ! fineTOP : fine(grid)-scale topographic effect on surface radiation balance (longwave + shortwave)
   
   !----------------------------------------------------------

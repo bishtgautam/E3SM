@@ -19,10 +19,12 @@ Module HydrologyNoDrainageMod
   use SoilStateType     , only : soilstate_type
   use LandunitType      , only : lun_pp
   use ColumnType        , only : col_pp
-  use ColumnDataType    , only : col_es, col_ws, col_wf
+  use ColumnDataType    , only : col_es, col_ef, col_ws, col_wf
   use VegetationType    , only : veg_pp
   use TopounitDataType  , only : top_as, top_af ! Atmospheric state and flux variables
   use elm_instMod       , only : alm_fates , ep_betr
+  use ElmDiagnostics    , only : diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_int_1d, diag_snapshot_scalar, diag_enabled
+  use VegetationDataType, only : veg_wf
 
 
   use timeinfoMod
@@ -171,17 +173,210 @@ contains
          )
 
          dtime = dtime_mod
+
+      ! ========== DIAGNOSTICS: HydrologyNoDrainage INPUTS ==========
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('hydro_in:snl', snl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('hydro_in:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_in:t_soisno', t_soisno(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_in:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_in:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_in:watsat', watsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_in:sucsat', sucsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_in:bsw', bsw(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_1d('hydro_in:t_grnd', t_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:t_h2osfc', t_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:frac_h2osfc', frac_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:snow_depth', snow_depth(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Additional flux inputs needed for Python validation (added for elmpy)
+         call diag_snapshot_1d('hydro_in:qflx_top_soil', col_wf%qflx_top_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:qflx_evap_grnd', col_wf%qflx_evap_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:qflx_tran_veg', col_wf%qflx_tran_veg(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:qflx_dew_grnd', col_wf%qflx_dew_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:qflx_dew_snow', col_wf%qflx_dew_snow(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:qflx_sub_snow', col_wf%qflx_sub_snow(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_in:forc_rain', top_af%rain(bounds%begt:bounds%endt), bounds%endt-bounds%begt+1)
+         call diag_snapshot_1d('hydro_in:forc_snow', top_af%snow(bounds%begt:bounds%endt), bounds%endt-bounds%begt+1)
+      end if
+      ! ================================================================
+
       ! Determine initial snow/no-snow filters (will be modified possibly by
       ! routines CombineSnowLayers and DivideSnowLayers below
 
       call BuildSnowFilter(bounds, num_nolakec, filter_nolakec, &
            num_snowc, filter_snowc, num_nosnowc, filter_nosnowc)
 
+      ! Direct SnowHydrology contract: records the state consumed by
+      ! SnowWater before downstream hydrology changes it.
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('snowhydro_in:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:frac_sno', col_ws%frac_sno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:h2osno', col_ws%h2osno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:int_snow', col_ws%int_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:snow_depth', snow_depth(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowhydro_in:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowhydro_in:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowhydro_in:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_1d('snowhydro_in:qflx_snomelt', col_wf%qflx_snomelt(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:qflx_rain_grnd', col_wf%qflx_rain_grnd(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:qflx_sub_snow', col_wf%qflx_sub_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:qflx_dew_snow', col_wf%qflx_dew_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:qflx_evap_grnd', col_wf%qflx_evap_grnd(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_in:qflx_dew_grnd', col_wf%qflx_dew_grnd(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+      end if
 
       ! Determine the change of snow mass and the snow water onto soil
 
       call SnowWater(bounds, num_snowc, filter_snowc, num_nosnowc, filter_nosnowc, &
            atm2lnd_vars, aerosol_vars)
+
+      ! Diagnostic snapshot after SnowWater
+      if (diag_enabled) then
+         call diag_snapshot_1d('hydro_after_snow:qflx_top_soil', &
+              col_wf%qflx_top_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_after_snow:qflx_rain_grnd', &
+              col_wf%qflx_rain_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_after_snow:qflx_snow_melt', &
+              col_wf%qflx_snomelt(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+
+         ! Direct SnowWater contract, before soil hydrology or snow-layer
+         ! compaction/combine/divide alter the snow state.
+         call diag_snapshot_int_1d('snowwater_out:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:frac_sno', col_ws%frac_sno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:h2osno', col_ws%h2osno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:int_snow', col_ws%int_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:snow_depth', snow_depth(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowwater_out:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowwater_out:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowwater_out:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_1d('snowwater_out:qflx_snow_melt', col_wf%qflx_snow_melt(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowwater_out:qflx_top_soil', col_wf%qflx_top_soil(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+      end if
+
+      ! ========== DIAGNOSTICS: SurfaceRunoff + Infiltration INPUTS ==========
+      if (diag_enabled) then
+         ! Soil hydraulic properties (not in hydro_in)
+         call diag_snapshot_2d('surfrun_in:hksat', &
+              soilstate_vars%hksat_col(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_1d('surfrun_in:wtfact', &
+              soilstate_vars%wtfact_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Soilhydrology state
+         call diag_snapshot_1d('surfrun_in:zwt', &
+              soilhydrology_vars%zwt_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:zwt_perched', &
+              soilhydrology_vars%zwt_perched_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:frost_table', &
+              soilhydrology_vars%frost_table_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:h2osfc_thresh', &
+              soilhydrology_vars%h2osfc_thresh_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Column properties
+         call diag_snapshot_int_1d('surfrun_in:nlevbed', &
+              col_pp%nlevbed(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! snl is needed to locate the top soil layer in the combined
+         ! snow+soil arrays; it is captured in hydro_in too, but SurfRunInfil
+         ! consumers read the surfrun_in group on its own.
+         call diag_snapshot_int_1d('surfrun_in:snl', &
+              snl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:topo_slope', &
+              col_pp%topo_slope(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Gridcell-level fover (decay factor for fsat)
+         ! fover is dimensioned by gridcell: fover(bounds%begg:bounds%endg)
+         ! Snapshot gridcell-level array
+         call diag_snapshot_1d('surfrun_in:fover', &
+              soilhydrology_vars%fover(col_pp%gridcell(bounds%begc):col_pp%gridcell(bounds%endc)), &
+              col_pp%gridcell(bounds%endc)-col_pp%gridcell(bounds%begc)+1)
+         ! Fluxes not in hydro_in
+         call diag_snapshot_1d('surfrun_in:qflx_floodc', &
+              col_wf%qflx_floodc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:qflx_snow_h2osfc', &
+              col_wf%qflx_snow_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:qflx_ev_soil', &
+              col_wf%qflx_ev_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:qflx_ev_h2osfc', &
+              col_wf%qflx_ev_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Water state
+         call diag_snapshot_1d('surfrun_in:h2osfc', &
+              col_ws%h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:frac_h2osfc_act', &
+              col_ws%frac_h2osfc_act(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Filters
+         call diag_snapshot_int_1d('surfrun_in:filter_hydrologyc', &
+              filter_hydrologyc(1:num_hydrologyc), num_hydrologyc)
+         call diag_snapshot_int_1d('surfrun_in:filter_urbanc', &
+              filter_urbanc(1:num_urbanc), num_urbanc)
+         ! Scalar config
+         if (soilhydrology_vars%origflag == 1) then
+            call diag_snapshot_scalar('surfrun_in:origflag', 1.0_r8)
+         else
+            call diag_snapshot_scalar('surfrun_in:origflag', 0.0_r8)
+         end if
+         call diag_snapshot_scalar('surfrun_in:e_ice', e_ice)
+         call diag_snapshot_scalar('surfrun_in:dtime', dtime)
+         ! State consumed by SurfaceRunoff/Infiltration. These also exist in the
+         ! hydro_in group, but are snapshotted again here on purpose: hydro_in is
+         ! taken at the top of HydrologyNoDrainage, while these are the values as
+         ! they stand immediately before SurfaceRunoff runs, after SnowWater and
+         ! the preceding updates have already modified them.
+         ! Soil layers only (1:nlevgrnd), unlike the hydro_in snapshots of the
+         ! same arrays which span -nlevsno+1:nlevgrnd. SurfaceRunoff and
+         ! Infiltration work purely in soil-layer index space -- snow is already
+         ! accounted for upstream in qflx_top_soil -- so including the snow
+         ! layers here would offset every soil layer by nlevsno.
+         call diag_snapshot_2d('surfrun_in:dz', dz(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('surfrun_in:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('surfrun_in:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('surfrun_in:watsat', watsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_1d('surfrun_in:frac_sno_eff', &
+              frac_sno_eff(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:frac_h2osfc', &
+              frac_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:qflx_top_soil', &
+              col_wf%qflx_top_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_in:qflx_evap_grnd', &
+              col_wf%qflx_evap_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+      end if
+      ! ====================================================================
 
       ! mapping soilmoist from CLM to VIC layers for runoff calculations
       if (use_vichydro) then
@@ -210,6 +405,40 @@ contains
       end if
       !------------------------------------------------------------------------------------
 
+      ! ========== DIAGNOSTICS: SurfaceRunoff + Infiltration OUTPUTS ==========
+      if (diag_enabled) then
+         ! SurfaceRunoff outputs
+         call diag_snapshot_1d('surfrun_out:qflx_surf', &
+              col_wf%qflx_surf(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:fsat', &
+              soilhydrology_vars%fsat_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:fcov', &
+              soilhydrology_vars%fcov_col(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('surfrun_out:fracice', &
+              soilhydrology_vars%fracice_col(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('surfrun_out:icefrac', &
+              soilhydrology_vars%icefrac_col(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_1d('surfrun_out:qflx_top_soil', &
+              col_wf%qflx_top_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Infiltration outputs
+         call diag_snapshot_1d('surfrun_out:qflx_infl', &
+              col_wf%qflx_infl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:qflx_h2osfc_surf', &
+              col_wf%qflx_h2osfc_surf(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:qflx_gross_infl_soil', &
+              col_wf%qflx_gross_infl_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:qflx_gross_evap_soil', &
+              col_wf%qflx_gross_evap_soil(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('surfrun_out:h2osfc', &
+              col_ws%h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('surfrun_out:eff_porosity', &
+              eff_porosity(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+      end if
+      ! ====================================================================
+
       !!TODO:  need to fix the waterstate_vars dependence here.
 #ifndef _OPENACC
       if (use_betr) then
@@ -220,6 +449,35 @@ contains
 
       call Compute_EffecRootFrac_And_VertTranSink(bounds, num_hydrologyc, &
            filter_hydrologyc, soilstate_vars, canopystate_vars, energyflux_vars)
+
+      ! ========== DIAGNOSTICS: RootWaterUpdate INPUTS/OUTPUTS ==========
+      if (diag_enabled) then
+         ! Patch-level inputs
+         call diag_snapshot_2d('rootwu_in:rootr_patch', &
+              soilstate_vars%rootr_patch(bounds%begp:bounds%endp, 1:nlevgrnd), &
+              bounds%endp-bounds%begp+1, nlevgrnd)
+         call diag_snapshot_1d('rootwu_in:qflx_tran_veg_patch', &
+              veg_wf%qflx_tran_veg(bounds%begp:bounds%endp), bounds%endp-bounds%begp+1)
+         call diag_snapshot_1d('rootwu_in:qflx_tran_veg_col', &
+              col_wf%qflx_tran_veg(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         ! Patch-column mapping
+         call diag_snapshot_int_1d('rootwu_in:npfts', &
+              col_pp%npfts(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_int_1d('rootwu_in:pfti', &
+              col_pp%pfti(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_int_1d('rootwu_in:patch_column', &
+              veg_pp%column(bounds%begp:bounds%endp), bounds%endp-bounds%begp+1)
+         call diag_snapshot_1d('rootwu_in:patch_wtcol', &
+              veg_pp%wtcol(bounds%begp:bounds%endp), bounds%endp-bounds%begp+1)
+         ! Column-level outputs
+         call diag_snapshot_2d('rootwu_out:rootr_col', &
+              soilstate_vars%rootr_col(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('rootwu_out:qflx_rootsoi', &
+              col_wf%qflx_rootsoi(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+      end if
+      ! ====================================================================
 
       if ( use_fan ) then 
          ! save the h2osoi_liq in top layer before evaluating the soilwater movement
@@ -241,8 +499,54 @@ contains
       else
       !------------------------------------------------------------------------------------
 
+        ! Richards solve contract. rootr/qflx_rootsoi (the transpiration sink)
+        ! are recorded separately under rootwu_*; these bracket the solve so it
+        ! can be replayed on its own.
+        if (diag_enabled) then
+           call diag_snapshot_2d('soilwater_in:h2osoi_liq', &
+                h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_2d('soilwater_in:h2osoi_ice', &
+                h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_2d('soilwater_in:qflx_rootsoi', &
+                col_wf%qflx_rootsoi(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_1d('soilwater_in:qflx_infl', &
+                col_wf%qflx_infl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+           call diag_snapshot_1d('soilwater_in:zwt', &
+                soilhydrology_vars%zwt_col(bounds%begc:bounds%endc), &
+                bounds%endc-bounds%begc+1)
+           ! Vertical grid, soil-only. CLM's node depths are not the midpoints
+           ! of dz -- both come from the same exponential formula -- so a
+           ! replay cannot derive z from dz and needs it recorded.
+           call diag_snapshot_2d('soilwater_in:dz', &
+                col_pp%dz(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_2d('soilwater_in:zc', &
+                col_pp%z(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_2d('soilwater_in:zi', &
+                col_pp%zi(bounds%begc:bounds%endc, 0:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd+1)
+           call diag_snapshot_2d('soilwater_in:eff_porosity', &
+                soilstate_vars%eff_porosity_col(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_int_1d('soilwater_in:nlevbed', &
+                col_pp%nlevbed(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+        end if
+
         call SoilWater(bounds, num_hydrologyc, filter_hydrologyc, num_urbanc, filter_urbanc, &
             soilhydrology_vars, soilstate_vars, dtime)
+
+        if (diag_enabled) then
+           call diag_snapshot_2d('soilwater_out:h2osoi_liq', &
+                h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                bounds%endc-bounds%begc+1, nlevgrnd)
+           call diag_snapshot_1d('soilwater_out:zwt', &
+                soilhydrology_vars%zwt_col(bounds%begc:bounds%endc), &
+                bounds%endc-bounds%begc+1)
+        end if
 
       !------------------------------------------------------------------------------------
       end if
@@ -302,8 +606,76 @@ contains
       end if
       
       ! Natural compaction and metamorphosis.
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('snowcompact_in:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowcompact_in:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowcompact_in:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:t_soisno', t_soisno(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:frac_iceold', col_ws%frac_iceold(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:imelt', real(col_ef%imelt(bounds%begc:bounds%endc, -nlevsno+1:0), r8), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowcompact_in:snw_rds', snw_rds(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         ! Inputs to the subgridflag==1 melt-compaction branch, which is the
+         ! branch SnowCompaction actually takes for soil and crop columns.
+         call diag_snapshot_2d('snowcompact_in:swe_old', col_ws%swe_old(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_1d('snowcompact_in:int_snow', col_ws%int_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowcompact_in:n_melt', col_pp%n_melt(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+      end if
       call SnowCompaction(bounds, num_snowc, filter_snowc, top_as, dtime)
+      if (diag_enabled) call diag_snapshot_2d('snowcompact_out:dz', &
+           dz(bounds%begc:bounds%endc, -nlevsno+1:0), bounds%endc-bounds%begc+1, nlevsno)
 
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('snowlayer_in:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_in:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_in:h2osno', col_ws%h2osno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_in:snow_depth', snow_depth(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowlayer_in:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:z', z(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:zi', zi(bounds%begc:bounds%endc, -nlevsno:0), &
+              bounds%endc-bounds%begc+1, nlevsno+1)
+         call diag_snapshot_2d('snowlayer_in:t_soisno', t_soisno(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_bcphi', aerosol_vars%mss_bcphi_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_bcpho', aerosol_vars%mss_bcpho_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_ocphi', aerosol_vars%mss_ocphi_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_ocpho', aerosol_vars%mss_ocpho_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_dst1', aerosol_vars%mss_dst1_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_dst2', aerosol_vars%mss_dst2_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_dst3', aerosol_vars%mss_dst3_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_in:mss_dst4', aerosol_vars%mss_dst4_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+      end if
       ! Combine thin snow elements
       call CombineSnowLayers(bounds, num_snowc, filter_snowc, &
            aerosol_vars, dtime)
@@ -317,6 +689,45 @@ contains
               aerosol_vars,  is_lake=.false.)
       endif
       
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('snowlayer_out:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_out:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_out:h2osno', col_ws%h2osno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowlayer_out:snow_depth', snow_depth(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowlayer_out:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:z', z(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:zi', zi(bounds%begc:bounds%endc, -nlevsno:0), &
+              bounds%endc-bounds%begc+1, nlevsno+1)
+         call diag_snapshot_2d('snowlayer_out:t_soisno', t_soisno(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_bcphi', aerosol_vars%mss_bcphi_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_bcpho', aerosol_vars%mss_bcpho_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_ocphi', aerosol_vars%mss_ocphi_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_ocpho', aerosol_vars%mss_ocpho_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_dst1', aerosol_vars%mss_dst1_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_dst2', aerosol_vars%mss_dst2_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_dst3', aerosol_vars%mss_dst3_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowlayer_out:mss_dst4', aerosol_vars%mss_dst4_col(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+      end if
+
       ! Set empty snow layers to zero
       do j = -nlevsno+1,0
          do fc = 1, num_snowc
@@ -336,6 +747,36 @@ contains
 
       call BuildSnowFilter(bounds, num_nolakec, filter_nolakec, &
            num_snowc, filter_snowc, num_nosnowc, filter_nosnowc)
+
+      ! Complete SnowHydrology contract: SnowWater, the intervening soil-only
+      ! hydrology, and compaction/layer combine/divide have all run. The
+      ! intervening soil routines do not mutate this snow-layer state.
+      if (diag_enabled) then
+         call diag_snapshot_int_1d('snowhydro_out:snl', snl(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:frac_sno', col_ws%frac_sno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:frac_sno_eff', frac_sno_eff(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:h2osno', col_ws%h2osno(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:snow_depth', snow_depth(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:int_snow', col_ws%int_snow(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_2d('snowhydro_out:dz', dz(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowhydro_out:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowhydro_out:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_2d('snowhydro_out:snw_rds', snw_rds(bounds%begc:bounds%endc, -nlevsno+1:0), &
+              bounds%endc-bounds%begc+1, nlevsno)
+         call diag_snapshot_1d('snowhydro_out:qflx_snow_melt', col_wf%qflx_snow_melt(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('snowhydro_out:qflx_top_soil', col_wf%qflx_top_soil(bounds%begc:bounds%endc), &
+              bounds%endc-bounds%begc+1)
+      end if
 
       ! For columns where snow exists, accumulate 'time-covered-by-snow' counters.
       ! Otherwise, re-zero counter, since it is bareland
@@ -575,6 +1016,37 @@ contains
          snw_rds_top(c)     = spval
          sno_liq_top(c)     = spval
       end do
+
+      ! ========== DIAGNOSTICS: HydrologyNoDrainage OUTPUTS ==========
+      if (diag_enabled) then
+         call diag_snapshot_2d('hydro_out:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_out:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc, -nlevsno+1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevsno+nlevgrnd)
+         call diag_snapshot_2d('hydro_out:h2osoi_vol', h2osoi_vol(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_out:h2osoi_liqvol', h2osoi_liqvol(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_out:h2osoi_icevol', h2osoi_icevol(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_out:air_vol', air_vol(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_2d('hydro_out:eff_porosity', eff_porosity(bounds%begc:bounds%endc, 1:nlevgrnd), &
+              bounds%endc-bounds%begc+1, nlevgrnd)
+         call diag_snapshot_1d('hydro_out:t_grnd', t_grnd(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_out:t_soi_10cm', t_soi_10cm(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_out:tsoi17', tsoi17(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_out:snowice', snowice(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_out:snowliq', snowliq(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         call diag_snapshot_1d('hydro_out:snowdp', snowdp(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         if (use_cn .or. use_fates) then
+            call diag_snapshot_2d('hydro_out:soilpsi', soilpsi(bounds%begc:bounds%endc, 1:nlevgrnd), &
+                 bounds%endc-bounds%begc+1, nlevgrnd)
+            call diag_snapshot_1d('hydro_out:wf', wf(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+            call diag_snapshot_1d('hydro_out:wf2', wf2(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+         end if
+      end if
+      ! ================================================================
 
     end associate
 

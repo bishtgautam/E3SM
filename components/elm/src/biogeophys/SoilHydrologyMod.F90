@@ -306,6 +306,7 @@ contains
      use column_varcon    , only : icol_roof, icol_road_imperv, icol_sunwall, icol_shadewall, icol_road_perv
      use landunit_varcon  , only : istsoil, istcrop, ilowcenpoly, iflatcenpoly, ihighcenpoly
      use elm_time_manager , only : get_step_size, get_nstep
+     use ElmDiagnostics   , only : diag_snapshot_1d, diag_enabled
      use atm2lndType      , only : atm2lnd_type ! land river two way coupling
      use ocn2lndType      , only : ocn2lnd_type
      use lnd2atmType      , only : lnd2atm_type
@@ -363,6 +364,8 @@ contains
      real(r8) :: top_icefrac                                ! temporary, ice fraction in top VIC layers
      real(r8) :: h2osoi_left_vol1                           ! temporary, available volume in the first soil layer
      real(r8) :: pc                                         ! temporary, threhold for surface water storage to outflow
+     real(r8) :: qinmax_diag(bounds%begc:bounds%endc)        ! diagnostic: qinmax per column
+     real(r8) :: qflx_top_soil_infil(bounds%begc:bounds%endc)! diagnostic: qflx_top_soil seen by Infiltration
      !-----------------------------------------------------------------------
 
      associate(                                                    &
@@ -479,6 +482,10 @@ contains
                 endif
              endif
 
+             ! Diagnostic: capture qflx_top_soil as seen by Infiltration
+             qflx_top_soil_infil(c) = qflx_top_soil(c)
+             qinmax_diag(c) = 0._r8
+
              !1. partition surface inputs between soil and h2osfc
              qflx_in_soil(c) = (1._r8 - frac_h2osfc(c)) * (qflx_top_soil(c)  - qflx_surf(c))
              qflx_in_h2osfc(c) = frac_h2osfc(c) * (qflx_top_soil(c)  - qflx_surf(c))
@@ -526,6 +533,7 @@ contains
                   qinmax=(1._r8 - fsat(c)) * minval(10._r8**(-e_ice*(icefrac(c,1:3)))*hksat(c,1:3))
                 end if
              end if
+             qinmax_diag(c) = qinmax
              
              if ( use_modified_infil ) then
                 ! Assume frac_h2osfc occurs on fsat
@@ -612,7 +620,7 @@ contains
              endif
 
              ! cutoff lower limit
-             if ( qflx_h2osfc_surf(c) < 1.0e-8) qflx_h2osfc_surf(c) = 0._r8
+             if ( qflx_h2osfc_surf(c) < 1.0e-8_r8) qflx_h2osfc_surf(c) = 0._r8
 
              ! use this for non-h2osfc code
              if(h2osfcflag==0) then
@@ -729,6 +737,24 @@ contains
 
        enddo
 
+       ! Diagnostic snapshot of Infiltration intermediates
+       if (diag_enabled) then
+          call diag_snapshot_1d('infil_mid:qflx_top_soil', qflx_top_soil_infil(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:qflx_in_soil', qflx_in_soil(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:qinmax', qinmax_diag(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:qflx_infl_excess', qflx_infl_excess(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:qflx_infl', qflx_infl(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:fsat', fsat(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('infil_mid:h2osfc', h2osfc(bounds%begc:bounds%endc), &
+               bounds%endc-bounds%begc+1)
+       end if
+
        ! No infiltration for impervious urban surfaces
 
        do fc = 1, num_urbanc
@@ -763,6 +789,9 @@ contains
      use elm_varctl       , only : use_var_soil_thick
      use domainMod        , only : ldomain
      use SoilWaterMovementMod, only : zengdecker_2009_with_var_soil_thick
+     use ElmDiagnostics   , only : diag_snapshot_1d, diag_snapshot_2d, &
+                                   diag_snapshot_int_1d, diag_snapshot_scalar, &
+                                   diag_enabled
      !
      ! !ARGUMENTS:
      type(bounds_type)        , intent(in)    :: bounds
@@ -854,6 +883,75 @@ contains
           qflx_rsub_sat      =>    col_wf%qflx_rsub_sat        & ! Output: [real(r8) (:)   ]  soil saturation excess [mm h2o/s]
           )
 
+
+       ! ELMxx replay instrumentation. WaterTable had no records at all before
+       ! 2026-09-03, which is why its ELMxx port could only ever be graded
+       ! end-to-end: soilwater_out is written just BEFORE this call, so its zwt
+       ! is this routine's input, and nothing captured the output. Recorded on
+       ! the soil half only (1:nlevgrnd) because that is the representation
+       ! ELMxx's SoilHydrologyData carries.
+       if (diag_enabled) then
+          call diag_snapshot_scalar('watertable_in:dtime', dtime)
+          call diag_snapshot_scalar('watertable_in:origflag', real(origflag, r8))
+          call diag_snapshot_scalar('watertable_in:num_hydrologyc', &
+               real(num_hydrologyc, r8))
+          call diag_snapshot_int_1d('watertable_in:filter_hydrologyc', &
+               filter_hydrologyc(1:num_hydrologyc), num_hydrologyc)
+          call diag_snapshot_int_1d('watertable_in:snl', &
+               snl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_int_1d('watertable_in:nlevbed', &
+               nlev2bed(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:zwt', &
+               zwt(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:zwt_perched', &
+               zwt_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:frost_table', &
+               frost_table(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:wa', &
+               wa(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:qcharge', &
+               qcharge(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:h2osfc', &
+               h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_in:frac_h2osfc', &
+               frac_h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_2d('watertable_in:h2osoi_liq', &
+               h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:h2osoi_ice', &
+               h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:h2osoi_vol', &
+               h2osoi_vol(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:t_soisno', &
+               t_soisno(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:eff_porosity', &
+               eff_porosity(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:watsat', &
+               watsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:sucsat', &
+               sucsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:bsw', &
+               bsw(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:hksat', &
+               hksat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:dz', &
+               dz(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:z', &
+               z(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_in:zi', &
+               zi(bounds%begc:bounds%endc, 0:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd+1)
+       end if
 
        ! Convert layer thicknesses from m to mm
 
@@ -1008,7 +1106,7 @@ contains
              !--  compute possible perched water table *and* groundwater table afterwards
              ! locate perched water table from bottom up starting at frost table
              ! sat_lev is an arbitrary saturation level used to determine perched water table
-             sat_lev=0.9
+             sat_lev=0.9_r8
 
              k_perch=1
              do k=k_frz,1,-1
@@ -1079,6 +1177,33 @@ contains
 
        end do
 
+       if (diag_enabled) then
+          call diag_snapshot_1d('watertable_out:zwt', &
+               zwt(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:zwt_perched', &
+               zwt_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:frost_table', &
+               frost_table(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:wa', &
+               wa(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:qcharge', &
+               qcharge(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:h2osfc', &
+               h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:qflx_drain', &
+               qflx_drain(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:qflx_drain_perched', &
+               qflx_drain_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('watertable_out:qflx_rsub_sat', &
+               qflx_rsub_sat(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_2d('watertable_out:h2osoi_liq', &
+               h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('watertable_out:h2osoi_ice', &
+               h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+       end if
+
      end associate
 
    end subroutine WaterTable
@@ -1102,6 +1227,9 @@ contains
      use landunit_varcon  , only : istice_mec, istice
      use domainMod        , only : ldomain
      use ocn2lndType      , only : ocn2lnd_type 
+     use ElmDiagnostics   , only : diag_snapshot_1d, diag_snapshot_2d, &
+                                   diag_snapshot_int_1d, diag_snapshot_scalar, &
+                                   diag_enabled
 
      !
      ! !ARGUMENTS:
@@ -1225,6 +1353,80 @@ contains
           h2osoi_ice         =>    col_ws%h2osoi_ice          & ! Output: [real(r8) (:,:) ] ice lens (kg/m2)
           )
 
+
+       ! ELMxx replay instrumentation, the Drainage half. Taken BEFORE the
+       ! icefrac loop below on purpose: icefrac is derived from h2osoi_ice
+       ! inside this routine, and ELMxx's DrainageColumn recomputes it the
+       ! same way, so it belongs with the outputs rather than the inputs.
+       ! hydrodrain_in, which brackets the enclosing module, carries none of
+       ! zwt / zwt_perched / frost_table / icefrac -- which is why this port
+       ! had no isolated replay before 2026-09-03.
+       if (diag_enabled) then
+          call diag_snapshot_scalar('drainage_in:dtime', dtime)
+          call diag_snapshot_scalar('drainage_in:origflag', real(origflag, r8))
+          call diag_snapshot_scalar('drainage_in:h2osfcflag', real(h2osfcflag, r8))
+          call diag_snapshot_scalar('drainage_in:rsub_top_globalmax', rsub_top_globalmax)
+          call diag_snapshot_scalar('drainage_in:num_hydrologyc', real(num_hydrologyc, r8))
+          call diag_snapshot_int_1d('drainage_in:filter_hydrologyc', &
+               filter_hydrologyc(1:num_hydrologyc), num_hydrologyc)
+          call diag_snapshot_int_1d('drainage_in:snl', &
+               snl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_int_1d('drainage_in:nlevbed', &
+               nlev2bed(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:zwt', &
+               zwt(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:zwt_perched', &
+               zwt_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:frost_table', &
+               frost_table(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:wa', &
+               wa(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:qcharge', &
+               qcharge(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:h2osfc', &
+               h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:hkdepth', &
+               hkdepth(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:qflx_snwcp_ice', &
+               qflx_snwcp_ice(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:qflx_snwcp_liq', &
+               qflx_snwcp_liq(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_in:topo_slope', &
+               col_pp%topo_slope(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_2d('drainage_in:h2osoi_liq', &
+               h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:h2osoi_ice', &
+               h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:t_soisno', &
+               t_soisno(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:eff_porosity', &
+               eff_porosity(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:watsat', &
+               watsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:sucsat', &
+               sucsat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:bsw', &
+               bsw(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:hksat', &
+               hksat(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:dz', &
+               dz(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:z', &
+               z(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_in:zi', &
+               zi(bounds%begc:bounds%endc, 0:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd+1)
+       end if
 
        ! Convert layer thicknesses from m to mm
 
@@ -1364,7 +1566,7 @@ contains
              !--  compute possible perched water table *and* groundwater table afterwards
              ! locate perched water table from bottom up starting at frost table
              ! sat_lev is an arbitrary saturation level used to determine perched water table
-             sat_lev=0.9
+             sat_lev=0.9_r8
 
              k_perch=1
              do k=k_frz,1,-1
@@ -1754,6 +1956,40 @@ contains
              qflx_qrgwl(c)   = qflx_snwcp_liq(c)
           end if
        end do
+
+       if (diag_enabled) then
+          call diag_snapshot_1d('drainage_out:zwt', &
+               zwt(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:zwt_perched', &
+               zwt_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:frost_table', &
+               frost_table(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:wa', &
+               wa(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:h2osfc', &
+               h2osfc(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_drain', &
+               qflx_drain(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_drain_perched', &
+               qflx_drain_perched(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_rsub_sat', &
+               qflx_rsub_sat(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_qrgwl', &
+               qflx_qrgwl(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_lnd2ocn', &
+               qflx_lnd2ocn(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_1d('drainage_out:qflx_snwcp_ice', &
+               qflx_snwcp_ice(bounds%begc:bounds%endc), bounds%endc-bounds%begc+1)
+          call diag_snapshot_2d('drainage_out:h2osoi_liq', &
+               h2osoi_liq(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_out:h2osoi_ice', &
+               h2osoi_ice(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+          call diag_snapshot_2d('drainage_out:icefrac', &
+               icefrac(bounds%begc:bounds%endc, 1:nlevgrnd), &
+               bounds%endc-bounds%begc+1, nlevgrnd)
+       end if
 
      end associate
 
@@ -2229,7 +2465,7 @@ contains
              !--  compute possible perched water table *and* groundwater table afterwards
              ! locate perched water table from bottom up starting at frost table
              ! sat_lev is an arbitrary saturation level used to determine perched water table
-             sat_lev=0.9
+             sat_lev=0.9_r8
 
              k_perch=1
              do k=k_frz,1,-1

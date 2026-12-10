@@ -62,7 +62,7 @@ module controlMod
                         glcmec_downscale_longwave, glc_snow_persistence_max_days, &
                         wrtdia, create_crop_landunit, nsegspc, co2_ppmv, &
                         subgridflag, irrigate, tw_irr, extra_gw_irr, &
-                        firrig_data, all_active, mpi_sync_nstep_freq, &
+                        firrig_data, run_zero_weight_urban, use_single_pft, all_active, mpi_sync_nstep_freq, &
                         use_c13, use_c14, fates_paramfile, use_fates, &
                         use_betr, use_lai_streams, metdata_type, metdata_bypass, &
                         metdata_biases, co2_file, aero_file, &
@@ -98,7 +98,8 @@ module controlMod
                         use_vichydro, use_century_decomp, use_cn, use_crop, &
                         use_snicar_frc, use_snicar_ad, use_firn_percolation_and_compaction, &
                         use_extrasnowlayers, use_T_rho_dependent_snowthk, &
-                        use_vancouver, use_mexicocity, use_noio, use_finetop_rad
+                        use_vancouver, use_mexicocity, use_noio, use_finetop_rad, &
+                        use_surfdata_soil_albedo
   !
   ! !PUBLIC TYPES:
   implicit none
@@ -273,8 +274,8 @@ contains
     namelist /elm_inparm/  &
          clump_pproc, wrtdia, &
          create_crop_landunit, nsegspc, co2_ppmv, override_nsrest, &
-         albice, more_vertlayers, subgridflag, irrigate, tw_irr, extra_gw_irr, firrig_data, all_active, &
-         mpi_sync_nstep_freq
+         albice, more_vertlayers, subgridflag, irrigate, tw_irr, extra_gw_irr, firrig_data, &
+         run_zero_weight_urban, use_single_pft, all_active, mpi_sync_nstep_freq
     ! Urban options
 
     namelist /elm_inparm/  &
@@ -379,6 +380,9 @@ contains
 
     namelist /elm_inparm/ &
          use_top_solar_rad, use_finetop_rad
+
+    namelist /elm_inparm/ &
+         use_surfdata_soil_albedo
 
     namelist /elm_mosart/ &
          lnd_rof_coupling_nstep
@@ -790,6 +794,8 @@ contains
     call mpi_bcast(create_crop_landunit, 1, MPI_LOGICAL, 0, mpicom, ier)
 
     ! Other subgrid logic
+    call mpi_bcast(run_zero_weight_urban, 1, MPI_LOGICAL, 0, mpicom, ier)
+    call mpi_bcast(use_single_pft, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast(all_active, 1, MPI_LOGICAL, 0, mpicom, ier)
 
     ! max number of plant functional types in naturally vegetated landunit
@@ -926,6 +932,7 @@ contains
     call mpi_bcast (const_climate_hist, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_top_solar_rad, 1, MPI_LOGICAL, 0, mpicom, ier)  ! TOP solar radiation parameterization
     call mpi_bcast (use_finetop_rad, 1, MPI_LOGICAL, 0, mpicom, ier)  ! fineTOP radiation parameterization
+    call mpi_bcast (use_surfdata_soil_albedo, 1, MPI_LOGICAL, 0, mpicom, ier)  ! soil albedos from fsurdat
     
     ! glacier_mec variables
     call mpi_bcast (create_glacier_mec_landunit, 1, MPI_LOGICAL, 0, mpicom, ier)
@@ -1241,6 +1248,8 @@ contains
     write(iulog,*) '   more vertical layers = ', more_vertlayers
     
     write(iulog,*) '   Sub-grid topographic effects on solar radiation   = ', use_top_solar_rad  ! TOP solar radiation parameterization
+    write(iulog,*) '   Soil albedos read from surface dataset = ', use_surfdata_soil_albedo
+    write(iulog,*) '   One PFT per natural vegetation landunit (PFT_TYPE) = ', use_single_pft
     write(iulog,*) '   Grid-scale topographic effects on radiation (fineTOP)  = ', use_finetop_rad   ! fineTOP radiation parameterization
 
     if (nsrest == nsrContinue) then

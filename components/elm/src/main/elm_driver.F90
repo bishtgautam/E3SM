@@ -36,27 +36,40 @@ module elm_driver
   !
   use CanopyTemperatureMod   , only : CanopyTemperature ! (formerly Biogeophysics1Mod)
   use SoilTemperatureMod     , only : SoilTemperature
-  use LakeTemperatureMod     , only : LakeTemperature
+  use LakeTemperatureMod     , only : LakeTemperature, LakeTemperature_diag_inputs, LakeTemperature_diag_outputs
   !
   use BareGroundFluxesMod    , only : BareGroundFluxes
   use CanopyFluxesMod        , only : CanopyFluxes
   use SedYieldMod            , only : SoilErosion
   use SoilFluxesMod          , only : SoilFluxes ! (formerly Biogeophysics2Mod)
-  use UrbanFluxesMod         , only : UrbanFluxes
-  use LakeFluxesMod          , only : LakeFluxes
+  use UrbanFluxesMod         , only : UrbanFluxes, &
+                                      UrbanFluxes_diag_inputs, &
+                                      UrbanFluxes_diag_outputs
+  use LakeFluxesMod          , only : LakeFluxes, &
+                                      LakeFluxes_diag_inputs, &
+                                      LakeFluxes_diag_outputs
   !
   use HydrologyNoDrainageMod , only : HydrologyNoDrainage ! (formerly Hydrology2Mod)
   use HydrologyDrainageMod   , only : HydrologyDrainage   ! (formerly Hydrology2Mod)
-  use CanopyHydrologyMod     , only : CanopyHydrology     ! (formerly Hydrology1Mod)
-  use LakeHydrologyMod       , only : LakeHydrology
+  use CanopyHydrologyMod     , only : CanopyHydrology, &     ! (formerly Hydrology1Mod)
+                                       CanopyHydrology_diag_inputs, CanopyHydrology_diag_outputs
+  use LakeHydrologyMod       , only : LakeHydrology, &
+                                      LakeHydrology_diag_inputs, &
+                                      LakeHydrology_diag_outputs
   !
   use AerosolMod             , only : AerosolMasses
   use SnowSnicarMod          , only : SnowAge_grain
   use SurfaceAlbedoMod       , only : SurfaceAlbedo
   use UrbanAlbedoMod         , only : UrbanAlbedo
   !
-  use SurfaceRadiationMod    , only : SurfaceRadiation, CanopySunShadeFractions
-  use UrbanRadiationMod      , only : UrbanRadiation
+  use SurfaceRadiationMod    , only : SurfaceRadiation, CanopySunShadeFractions, &
+                                       CanopySunShadeFractions_diag_inputs, &
+                                       CanopySunShadeFractions_diag_outputs, &
+                                       SurfaceRadiation_diag_inputs, &
+                                       SurfaceRadiation_diag_outputs
+  use UrbanRadiationMod      , only : UrbanRadiation, &
+                                      UrbanRadiation_diag_inputs, &
+                                      UrbanRadiation_diag_outputs
   !
   use SedFluxType            , only : sedflux_type
   !clm_interface
@@ -188,6 +201,9 @@ module elm_driver
   use elm_varctl                  , only : use_finetop_rad
 
   use timeinfoMod
+  use ElmDiagnostics, only : diag_init, diag_finalize, diag_new_timestep, &
+                              diag_snapshot_colmeta, diag_snapshot_forcings, &
+                              diag_enabled
   !
   ! !PUBLIC TYPES:
   implicit none
@@ -255,6 +271,26 @@ contains
        write(iulog,*)'Beginning timestep   : ',trim(dateTimeString)
        call shr_sys_flush(iulog)
     endif
+
+    ! Initialize ELMPy diagnostics on the FIRST driver pass, whatever nstep it
+    ! carries. This used to wait for nstep == 1, which silently skipped the
+    ! initialization pass -- so the earliest recorded state already had a step
+    ! of physics on it and could not be compared against a cold start.
+    !
+    ! Off unless ELM_DIAG is set in the environment (mirrors kELM's own
+    ! KELM_DIAG gate) -- the exhaustive per-kernel-per-timestep dump this
+    ! writes runs to ~1 GB/month on a single-column case, which is fine for
+    ! kernel-level validation but not for a full-year run.
+    if (.not. diag_enabled .and. get_nstep() <= 1) then
+       block
+         character(len=256) :: diag_path
+         integer :: dlen
+         call get_environment_variable('ELM_DIAG', diag_path, dlen)
+         if (dlen > 0) call diag_init(trim(diag_path), .true.)
+       end block
+    end if
+    call diag_new_timestep(get_nstep())
+
     ! Determine processor bounds and clumps for this processor
 
     call get_proc_bounds(bounds_proc)
@@ -704,6 +740,10 @@ contains
 
        call t_stopf('drvinit')
 
+       ! ---- ELMPy diagnostics: column metadata & ATM forcings ----
+       call diag_snapshot_colmeta(bounds_clump)
+       call diag_snapshot_forcings(bounds_clump, atm2lnd_vars)
+
        ! ============================================================================
        ! Canopy Hydrology
        ! (1) water storage of intercepted precipitation
@@ -712,6 +752,12 @@ contains
        ! (4) snow layer initialization if the snow accumulation exceeds 10 mm.
        ! ============================================================================
 
+       ! ---- ELMPy diagnostics: CanopyHydrology inputs ----
+       call CanopyHydrology_diag_inputs(bounds_clump, &
+            filter(nc)%num_nolakec, filter(nc)%nolakec, &
+            filter(nc)%num_nolakep, filter(nc)%nolakep, &
+            canopystate_vars)
+
        call t_startf('canhydro')
        call CanopyHydrology(bounds_clump, &
             filter(nc)%num_nolakec, filter(nc)%nolakec, &
@@ -719,6 +765,9 @@ contains
             atm2lnd_vars, canopystate_vars, &
             aerosol_vars )
        call t_stopf('canhydro')
+
+       ! ---- ELMPy diagnostics: CanopyHydrology outputs ----
+       call CanopyHydrology_diag_outputs(bounds_clump)
 
        ! ============================================================================
        ! Surface Radiation
@@ -737,10 +786,24 @@ contains
        if(use_fates) then
           call alm_fates%wrap_sunfrac(bounds_clump, top_af, canopystate_vars)
        else
+          ! ---- ELMPy diagnostics: CanopySunShadeFractions inputs ----
+          call CanopySunShadeFractions_diag_inputs(bounds_clump, surfalb_vars, &
+               canopystate_vars)
+
           call CanopySunShadeFractions(filter(nc)%num_nourbanp, filter(nc)%nourbanp,    &
                                        atm2lnd_vars, surfalb_vars, canopystate_vars,    &
                                        solarabs_vars)
+
+          ! ---- ELMPy diagnostics: CanopySunShadeFractions outputs ----
+          call CanopySunShadeFractions_diag_outputs(bounds_clump, &
+               canopystate_vars, solarabs_vars)
        end if
+
+       call SurfaceRadiation_diag_inputs(bounds_clump,                   &
+            filter(nc)%num_nourbanp, filter(nc)%nourbanp,                  &
+            filter(nc)%num_urbanp, filter(nc)%urbanp,                      &
+            filter(nc)%num_urbanc, filter(nc)%urbanc,                      &
+            canopystate_vars, surfalb_vars)
 
        call SurfaceRadiation(bounds_clump,                                 &
             filter(nc)%num_nourbanp, filter(nc)%nourbanp,                  &
@@ -749,7 +812,18 @@ contains
             atm2lnd_vars, canopystate_vars, surfalb_vars, &
             solarabs_vars, surfrad_vars)
 
+       ! ---- ELMPy diagnostics: SurfaceRadiation outputs ----
+       call SurfaceRadiation_diag_outputs(bounds_clump, &
+            canopystate_vars, solarabs_vars, surfrad_vars)
+
        ! Surface Radiation for only urban columns
+
+       ! ---- ELMPy diagnostics: UrbanRadiation inputs ----
+       call UrbanRadiation_diag_inputs(bounds_clump, &
+            filter(nc)%num_urbanl, filter(nc)%urbanl, &
+            filter(nc)%num_urbanc, filter(nc)%urbanc, &
+            filter(nc)%num_urbanp, filter(nc)%urbanp, &
+            urbanparams_vars, solarabs_vars)
 
        call UrbanRadiation(bounds_clump,                                       &
             filter(nc)%num_nourbanl, filter(nc)%nourbanl,                      &
@@ -758,6 +832,10 @@ contains
             filter(nc)%num_urbanp, filter(nc)%urbanp,                          &
             atm2lnd_vars, urbanparams_vars, &
             solarabs_vars, surfalb_vars, energyflux_vars)
+
+       ! ---- ELMPy diagnostics: UrbanRadiation outputs ----
+       call UrbanRadiation_diag_outputs(bounds_clump, &
+            solarabs_vars, energyflux_vars)
 
        call t_stopf('surfrad')
 
@@ -804,6 +882,13 @@ contains
 
        ! Fluxes for all urban landunits
 
+       call UrbanFluxes_diag_inputs(bounds_clump, &
+            filter(nc)%num_nourbanl, filter(nc)%nourbanl, &
+            filter(nc)%num_urbanl, filter(nc)%urbanl, &
+            filter(nc)%num_urbanc, filter(nc)%urbanc, &
+            filter(nc)%num_urbanp, filter(nc)%urbanp, &
+            urbanparams_vars, soilstate_vars, frictionvel_vars)
+
        call t_startf('uflux')
        call UrbanFluxes(bounds_clump,                        &
             filter(nc)%num_nourbanl, filter(nc)%nourbanl,    &
@@ -814,7 +899,14 @@ contains
             frictionvel_vars, energyflux_vars)
        call t_stopf('uflux')
 
+       call UrbanFluxes_diag_outputs(bounds_clump, frictionvel_vars)
+
        ! Fluxes for all lake landunits
+
+       call LakeFluxes_diag_inputs(bounds_clump, &
+            filter(nc)%num_lakec, filter(nc)%lakec, &
+            filter(nc)%num_lakep, filter(nc)%lakep, &
+            solarabs_vars, frictionvel_vars, lakestate_vars)
 
        call t_startf('bgplake')
        call LakeFluxes(bounds_clump,                                         &
@@ -822,6 +914,12 @@ contains
             filter(nc)%num_lakep, filter(nc)%lakep,                          &
             atm2lnd_vars, solarabs_vars, frictionvel_vars,  &
             energyflux_vars, lakestate_vars)
+
+       ! (LakeTemperature will be called later, after dust/voc emissions)
+       ! Diagnostic outputs after the full LakeFluxes call but still within bgplake timer
+
+       call LakeFluxes_diag_outputs(bounds_clump, &
+            solarabs_vars, frictionvel_vars, lakestate_vars)
 
        ! ============================================================================
        ! DUST and VOC emissions
@@ -858,11 +956,21 @@ contains
        endif
        ! Set lake temperature
 
+       call LakeTemperature_diag_inputs(bounds_clump, &
+            filter(nc)%num_lakec, filter(nc)%lakec,   &
+            filter(nc)%num_lakep, filter(nc)%lakep,   &
+            solarabs_vars, soilstate_vars, lakestate_vars)
+
        call LakeTemperature(bounds_clump,             &
             filter(nc)%num_lakec, filter(nc)%lakec,   &
             filter(nc)%num_lakep, filter(nc)%lakep,   &
             solarabs_vars, soilstate_vars,  ch4_vars, &
             energyflux_vars, lakestate_vars)
+
+       call LakeTemperature_diag_outputs(bounds_clump, &
+            filter(nc)%num_lakec, filter(nc)%lakec,    &
+            filter(nc)%num_lakep, filter(nc)%lakep,    &
+            lakestate_vars)
        call t_stopf('bgplake')
 
        ! Set soil/snow temperatures including ground temperature
@@ -941,6 +1049,12 @@ contains
        ! LakeHydrology after the new snow filter is built
 
        call t_startf('hylake')
+
+       call LakeHydrology_diag_inputs(bounds_clump, &
+            filter(nc)%num_lakec, filter(nc)%lakec, &
+            filter(nc)%num_lakep, filter(nc)%lakep, &
+            atm2lnd_vars, soilstate_vars, lakestate_vars)
+
        call LakeHydrology(bounds_clump,                                                      &
             filter(nc)%num_lakec, filter(nc)%lakec,                                          &
             filter(nc)%num_lakep, filter(nc)%lakep,                                          &
@@ -948,6 +1062,13 @@ contains
             filter(nc)%num_lakenosnowc, filter(nc)%lakenosnowc,                              &
             atm2lnd_vars, soilstate_vars,  &
             energyflux_vars, aerosol_vars, lakestate_vars)
+
+       call LakeHydrology_diag_outputs(bounds_clump, &
+            filter(nc)%num_lakec, filter(nc)%lakec, &
+            filter(nc)%num_lakep, filter(nc)%lakep, &
+            filter(nc)%num_lakesnowc, filter(nc)%lakesnowc, &
+            filter(nc)%num_lakenosnowc, filter(nc)%lakenosnowc, &
+            lakestate_vars)
 
        !  Calculate column-integrated aerosol masses, and
        !  mass concentrations for radiative calculations and output
@@ -1593,6 +1714,11 @@ contains
 
     if (use_pflotran .and. nstep>=nestep) then
        call elm_pf_finalize()
+    end if
+
+    ! Finalize ELMPy diagnostics on last timestep
+    if (nlend) then
+       call diag_finalize()
     end if
 
   end subroutine elm_drv

@@ -14,6 +14,8 @@ module SoilTemperatureMod
   use abortutils        , only : endrun
   use elm_varctl        , only : iulog, use_finetop_rad
   use elm_varcon        , only : spval
+  use ElmDiagnostics    , only : diag_snapshot_1d, diag_snapshot_2d, &
+                                   diag_snapshot_int_1d
   use UrbanParamsType   , only : urbanparams_type
   use atm2lndType       , only : atm2lnd_type
   use CanopyStateType   , only : canopystate_type
@@ -286,6 +288,10 @@ contains
          xmf_h2osfc              => col_ef%xmf_h2osfc                       , & ! Output: [real(r8) (:)   ] latent heat of phase change of surface water [col]
          fact                    => col_es%fact                             , & ! Output: [real(r8) (:)   ] used in computing tridiagonal matrix [col, lev]
          c_h2osfc                => col_es%c_h2osfc                         , & ! Output: [real(r8) (:)   ] heat capacity of surface water [col]
+         h2osoi_liq              => col_ws%h2osoi_liq                       , & ! Output: [real(r8) (:,:) ] liquid water (kg/m2) (C1 diag)
+         h2osoi_ice              => col_ws%h2osoi_ice                       , & ! Output: [real(r8) (:,:) ] ice lens (kg/m2) (C1 diag)
+         qflx_snomelt            => col_wf%qflx_snomelt                     , & ! Output: [real(r8) (:)   ] snow melt (mm H2O /s) (C1 diag)
+         qflx_snofrz_lyr         => col_wf%qflx_snofrz_lyr                  , & ! Output: [real(r8) (:,:) ] snow freezing rate (SnowAge diag)
 
          begc                    =>    bounds%begc                          , &
          endc                    =>    bounds%endc                            &
@@ -373,6 +379,21 @@ contains
       ! Compute ground surface and soil temperatures
       !------------------------------------------------------
 
+      ! ---- Diagnostic Capture: SoilTemperature Inputs ----
+      call diag_snapshot_int_1d('soiltemp_in:snl', snl(begc:endc), endc-begc+1)
+      call diag_snapshot_2d('soiltemp_in:dz', dz(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_in:z', z(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_in:zi', zi(begc:endc,-nlevsno:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno+1)
+      call diag_snapshot_2d('soiltemp_in:t_soisno', t_soisno(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_1d('soiltemp_in:t_h2osfc', t_h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:h2osfc', h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:frac_sno_eff', frac_sno_eff(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:frac_h2osfc', frac_h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:emg', emg(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:htvp', htvp(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:t_grnd', t_grnd(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_in:eflx_bot', eflx_bot(begc:endc), endc-begc+1)
+
       ! Thermal conductivity and Heat capacity
 
       tk_h2osfc(begc:endc) = spval
@@ -381,6 +402,11 @@ contains
            cv(begc:endc, :), &
            tk_h2osfc(begc:endc), &
            urbanparams_vars, soilstate_vars)
+
+      ! ---- Diagnostic Capture: Thermal Properties ----
+      call diag_snapshot_2d('soiltemp_mid:tk', tk(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_mid:cv', cv(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_1d('soiltemp_mid:tk_h2osfc', tk_h2osfc(begc:endc), endc-begc+1)
 
       ! Net ground heat flux into the surface and its temperature derivative
       ! Added a patches loop here to get the average of hs and dhsdT over
@@ -396,6 +422,13 @@ contains
            atm2lnd_vars, urbanparams_vars, canopystate_vars, &
            solarabs_vars, energyflux_vars)
 
+      ! ---- Diagnostic Capture: Ground Heat Flux ----
+      call diag_snapshot_1d('soiltemp_mid:hs_soil', hs_soil(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_mid:hs_h2osfc', hs_h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_mid:hs_top', hs_top(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_mid:hs_top_snow', hs_top_snow(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_mid:dhsdT', dhsdT(begc:endc), endc-begc+1)
+
       ! Determine heat diffusion through the layer interface and factor used in computing
       ! banded diagonal matrix and set up vector r and vectors a, b, c that define banded
       ! diagonal matrix and solve system
@@ -408,13 +441,17 @@ contains
            fact( begc:endc, -nlevsno+1: ),                                   &
            energyflux_vars)
 
+      ! ---- Diagnostic Capture: Heat Diffusion Flux ----
+      call diag_snapshot_2d('soiltemp_mid:fn', fn(begc:endc,-nlevsno+1:nlevgrnd), &
+                            endc-begc+1, nlevsno+nlevgrnd)
+
       ! compute thermal properties of h2osfc
 
       do fc = 1,num_nolakec
          c = filter_nolakec(fc)
          if ( (h2osfc(c) > thin_sfclayer) .and. (frac_h2osfc(c) > thin_sfclayer) ) then
             c_h2osfc(c)  = max(thin_sfclayer, cpliq*h2osfc(c)/frac_h2osfc(c)  )
-            dz_h2osfc(c) = max(thin_sfclayer, 1.0e-3*h2osfc(c)/frac_h2osfc(c) )
+            dz_h2osfc(c) = max(thin_sfclayer, 1.0e-3_r8*h2osfc(c)/frac_h2osfc(c) )
          else
             c_h2osfc(c)  = thin_sfclayer
             dz_h2osfc(c) = thin_sfclayer
@@ -605,6 +642,22 @@ contains
       call Phasechange_beta (bounds, num_nolakec, filter_nolakec, &
            dhsdT(bounds%begc:bounds%endc), soilstate_vars, energyflux_vars, dtime)
 
+      ! ---- Diagnostic Capture: SoilTemperature Outputs ----
+      call diag_snapshot_2d('soiltemp_out:t_soisno', t_soisno(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_1d('soiltemp_out:t_h2osfc', t_h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_out:t_grnd', t_grnd(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_out:xmf', xmf(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_out:xmf_h2osfc', xmf_h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_2d('soiltemp_out:fact', fact(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_out:h2osoi_liq', h2osoi_liq(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_out:h2osoi_ice', h2osoi_ice(begc:endc,-nlevsno+1:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_1d('soiltemp_out:h2osfc', h2osfc(begc:endc), endc-begc+1)
+      call diag_snapshot_1d('soiltemp_out:qflx_snomelt', qflx_snomelt(begc:endc), endc-begc+1)
+      ! Per-layer snow freezing rate. SnowAge_grain's re-freezing term reads
+      ! this, and it is the one SnowAge input ELMxx does not otherwise have.
+      call diag_snapshot_2d('soiltemp_out:qflx_snofrz_lyr', &
+           qflx_snofrz_lyr(begc:endc,-nlevsno+1:0), endc-begc+1, nlevsno)
+
       do fc = 1,num_nolakec
          c = filter_nolakec(fc)
          ! this expression will (should) work whether there is snow or not
@@ -769,10 +822,17 @@ contains
 
     ! Solve the system
     call t_startf('SoilTempBandDiag')
+
+    ! ---- Diagnostic Capture: RHS vector before solve ----
+    call diag_snapshot_2d('soiltemp_mid:rvector', rvector(begc:endc,-nlevsno:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno+1)
+
     call BandDiagonal(bounds, -nlevsno, nlevgrnd, jtop(begc:endc), jbot(begc:endc), &
          num_filter, filter, nband, bmatrix(begc:endc, :, :), &
          rvector(begc:endc, :), tvector(begc:endc, :))
     call t_stopf('SoilTempBandDiag')
+
+    ! ---- Diagnostic Capture: Temperatures After Solve ----
+    call diag_snapshot_2d('soiltemp_mid:t_soisno_solved', tvector(begc:endc,-nlevsno:nlevgrnd), endc-begc+1, nlevgrnd+nlevsno+1)
 
   end associate
 
@@ -869,6 +929,24 @@ contains
          tksatu       =>    soilstate_vars%tksatu_col        , & ! Input:  [real(r8) (:,:) ]  thermal conductivity, saturated soil [W/m-K]
          thk          =>    soilstate_vars%thk_col             & ! Output: [real(r8) (:,:) ]  thermal conductivity of each layer  [W/m-K]
          )
+
+      ! ---- Diagnostic Capture: Water content for thermal properties ----
+      call diag_snapshot_2d('soiltemp_therm:h2osoi_liq', h2osoi_liq(bounds%begc:bounds%endc,-nlevsno+1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_therm:h2osoi_ice', h2osoi_ice(bounds%begc:bounds%endc,-nlevsno+1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd+nlevsno)
+      call diag_snapshot_2d('soiltemp_therm:watsat', watsat(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      call diag_snapshot_2d('soiltemp_therm:tkmg', tkmg(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      call diag_snapshot_2d('soiltemp_therm:tkdry', tkdry(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      call diag_snapshot_2d('soiltemp_therm:tksatu', tksatu(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      call diag_snapshot_2d('soiltemp_therm:csol', csol(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      call diag_snapshot_int_1d('soiltemp_therm:nlevbed', nlev2bed(bounds%begc:bounds%endc), &
+                                bounds%endc-bounds%begc+1)
 
       ! Thermal conductivity of soil from Farouki (1981)
       ! Urban values are from Masson et al. 2002, Evaluation of the Town Energy Balance (TEB)
@@ -986,10 +1064,28 @@ contains
          end do
       end do
 
+      ! ---- Diagnostic Capture: within-layer TK and landunit type ----
+      call diag_snapshot_2d('soiltemp_therm:thk', thk(bounds%begc:bounds%endc,1:nlevgrnd), &
+                            bounds%endc-bounds%begc+1, nlevgrnd)
+      ! Capture landunit itype per column (useful for istwet/istice identification)
+      block
+        integer :: fc_blk, c_blk, l_blk
+        integer, allocatable :: lun_itype_col(:)
+        allocate(lun_itype_col(bounds%endc-bounds%begc+1))
+        lun_itype_col = 0
+        do fc_blk = 1, num_nolakec
+          c_blk = filter_nolakec(fc_blk)
+          l_blk = col_pp%landunit(c_blk)
+          lun_itype_col(c_blk - bounds%begc + 1) = lun_pp%itype(l_blk)
+        end do
+        call diag_snapshot_int_1d('soiltemp_therm:lun_itype', lun_itype_col, bounds%endc-bounds%begc+1)
+        deallocate(lun_itype_col)
+      end block
+
       ! calculate thermal conductivity of h2osfc
       do fc = 1, num_nolakec
          c = filter_nolakec(fc)
-         zh2osfc=1.0e-3*(0.5*h2osfc(c)) !convert to [m] from [mm]
+         zh2osfc=1.0e-3_r8*(0.5_r8*h2osfc(c)) !convert to [m] from [mm]
          tk_h2osfc(c)= tkwat*thk(c,1)*(z(c,1)+zh2osfc) &
               /(tkwat*z(c,1)+thk(c,1)*zh2osfc)
       enddo

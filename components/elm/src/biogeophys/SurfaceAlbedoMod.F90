@@ -27,9 +27,10 @@ module SurfaceAlbedoMod
   use ColumnDataType    , only : col_es, col_ws
   use VegetationType    , only : veg_pp
   use VegetationDataType, only : veg_es, veg_ws
+  use ElmDiagnostics    , only : diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_int_1d, diag_enabled
 
   use SurfaceAlbedoType , only : lake_melt_icealb, alblak, alblakwi
-  use SurfaceAlbedoType , only : albice, albsat, albdry, isoicol
+  use SurfaceAlbedoType , only : albice, albsat_col, albdry_col
   use elm_instMod , only : alm_fates
   use topounit_varcon   , only : max_topounits  
   use TopounitType      , only : top_pp
@@ -675,6 +676,50 @@ contains
                            flx_absi_snw(bounds%begc:bounds%endc, :, :) )
        endif ! end if use_snicar_ad
 
+    ! SNICAR contract. Capture the clean-snow inputs and the direct/diffuse
+    ! albedos and layer absorptions before SurfaceAlbedo mixes them with bare
+    ! ground and canopy radiation.
+    if (diag_enabled) then
+       call diag_snapshot_1d('snicar_in:cosinc', cosinc_col(bounds%begc:bounds%endc), &
+            bounds%endc-bounds%begc+1)
+       call diag_snapshot_1d('snicar_in:frac_sno', frac_sno(bounds%begc:bounds%endc), &
+            bounds%endc-bounds%begc+1)
+       call diag_snapshot_2d('snicar_in:albsfc', albsfc(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, numrad)
+       call diag_snapshot_2d('snicar_in:h2osno_liq', h2osno_liq(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, nlevsno)
+       call diag_snapshot_2d('snicar_in:h2osno_ice', h2osno_ice(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, nlevsno)
+       call diag_snapshot_2d('snicar_in:snw_rds', snw_rds(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, nlevsno)
+       ! snl and h2osno complete the SNICAR input set: the RT solver needs to
+       ! know how many snow layers are real, and h2osno is what the min_snw
+       ! and no-layer branches key off.
+       call diag_snapshot_int_1d('snicar_in:snl', col_pp%snl(bounds%begc:bounds%endc), &
+            bounds%endc-bounds%begc+1)
+       call diag_snapshot_1d('snicar_in:h2osno', h2osno(bounds%begc:bounds%endc), &
+            bounds%endc-bounds%begc+1)
+       call diag_snapshot_2d('snicar_out:albsnd', albsnd(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, numrad)
+       call diag_snapshot_2d('snicar_out:albsni', albsni(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, numrad)
+       ! Zero-aerosol ("pure snow") albedo, already computed for the
+       ! radiative-forcing diagnostic. Recorded so the aerosol contribution
+       ! can be measured directly as albsnd - albsnd_pur.
+       call diag_snapshot_2d('snicar_out:albsnd_pur', albsnd_pur(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, numrad)
+       call diag_snapshot_2d('snicar_out:albsni_pur', albsni_pur(bounds%begc:bounds%endc, :), &
+            bounds%endc-bounds%begc+1, numrad)
+       call diag_snapshot_2d('snicar_out:flx_absd_vis', flx_absd_snw(bounds%begc:bounds%endc, :, 1), &
+            bounds%endc-bounds%begc+1, nlevsno+1)
+       call diag_snapshot_2d('snicar_out:flx_absd_nir', flx_absd_snw(bounds%begc:bounds%endc, :, 2), &
+            bounds%endc-bounds%begc+1, nlevsno+1)
+       call diag_snapshot_2d('snicar_out:flx_absi_vis', flx_absi_snw(bounds%begc:bounds%endc, :, 1), &
+            bounds%endc-bounds%begc+1, nlevsno+1)
+       call diag_snapshot_2d('snicar_out:flx_absi_nir', flx_absi_snw(bounds%begc:bounds%endc, :, 2), &
+            bounds%endc-bounds%begc+1, nlevsno+1)
+    end if
+
     ! ground albedos and snow-fraction weighting of snow absorption factors
     do ib = 1, nband
        do fc = 1,num_nourbanc
@@ -1045,7 +1090,6 @@ contains
     integer  :: c,l,t,g,gi,pi,mi           ! indices
     integer  :: ib            ! waveband number (1=vis, 2=nir)
     real(r8) :: inc           ! soil water correction factor for soil albedo
-    integer  :: soilcol       ! soilcolor
     real(r8) :: sicefr        ! Lake surface ice fraction (based on D. Mironov 2010)
     !-----------------------------------------------------------------------
 
@@ -1080,11 +1124,10 @@ contains
              l = col_pp%landunit(c)
              if (col_pp%is_soil(c) .or. col_pp%is_crop(c) .and. top_pp%active(t))  then ! soil
                 inc    = max(0.11_r8-0.40_r8*h2osoi_vol(c,1), 0._r8)
-                soilcol = isoicol(c)
                 ! changed from local variable to elm_type:
-                !albsod = min(albsat(soilcol,ib)+inc, albdry(soilcol,ib))
+                !albsod = min(albsat_col(c,ib)+inc, albdry_col(c,ib))
                 !albsoi = albsod
-                albsod(c,ib) = min(albsat(soilcol,ib)+inc, albdry(soilcol,ib))
+                albsod(c,ib) = min(albsat_col(c,ib)+inc, albdry_col(c,ib))
                 albsoi(c,ib) = albsod(c,ib)
              else if (lun_pp%itype(l) == istice .or. lun_pp%itype(l) == istice_mec .and. top_pp%active(t))  then  ! land ice
                 ! changed from local variable to clm_type:
