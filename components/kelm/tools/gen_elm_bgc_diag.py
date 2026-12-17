@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Generate ELM's BGC boundary recorder, ``ElmBgcDiagMod.F90``.
+
+BGC plan step B1 (``plans/2026_12_16_bgc_development_plan.md``). ELM's CN code
+touches well over a thousand fields, too many to list by hand the way the dust
+recorder does. Instead this script reads ELM's own type definitions and emits a
+module that writes EVERY real(r8) pointer member of the BGC types (and, at the
+boundaries that ask for it, the biophysical types BGC reads) to the diagnostic
+binary. A kELM replay of one routine group then reads the snapshot taken before
+the group as its input and the one after it as the expected output.
+
+Records are restricted to the soil filter: a patch-indexed member is written at
+the patches of ``filter_soilp``, a column-indexed one at the columns of
+``filter_soilc`` (the filters themselves are written as ``<tag>:soilp`` /
+``<tag>:soilc``, 1-based within the clump). A member indexed by anything else
+(gridcell, topounit, a parameter dimension) is written whole. 3-D members
+``x(c,j,k)`` are written as one 2-D record per k, labelled ``name#k``.
+
+Labels are ``<tag>:<instance>%<member>``. The binary truncates labels at 64
+characters, so the script fails if the longest label (with the longest tag,
+``bgc_s13``) would not fit.
+
+Usage::
+
+    python3 components/kelm/tools/gen_elm_bgc_diag.py            # writes the module
+    python3 components/kelm/tools/gen_elm_bgc_diag.py --check    # exit 1 if stale
+"""
+import argparse
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ELM_SRC = os.path.normpath(os.path.join(HERE, '..', '..', 'elm', 'src'))
+OUT = os.path.join(ELM_SRC, 'main', 'ElmBgcDiagMod.F90')
+
+LABEL_LEN = 64
+LONGEST_TAG = 'bgc_s13'
+
+# (instance, type name, file relative to ELM_SRC, use-module, biophysical?)
+INSTANCES = [
+    ('veg_cs', 'vegetation_carbon_state', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('veg_ns', 'vegetation_nitrogen_state', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('veg_ps', 'vegetation_phosphorus_state', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('veg_cf', 'vegetation_carbon_flux', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('veg_nf', 'vegetation_nitrogen_flux', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('veg_pf', 'vegetation_phosphorus_flux', 'data_types/VegetationDataType.F90', 'VegetationDataType', False),
+    ('col_cs', 'column_carbon_state', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('col_ns', 'column_nitrogen_state', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('col_ps', 'column_phosphorus_state', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('col_cf', 'column_carbon_flux', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('col_nf', 'column_nitrogen_flux', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('col_pf', 'column_phosphorus_flux', 'data_types/ColumnDataType.F90', 'ColumnDataType', False),
+    ('cnstate_vars', 'cnstate_type', 'data_types/CNStateType.F90', 'elm_instMod', False),
+    ('ch4_vars', 'ch4_type', 'biogeochem/CH4Mod.F90', 'elm_instMod', False),
+    # Biophysical state BGC reads; written only where the caller asks.
+    ('col_es', 'column_energy_state', 'data_types/ColumnDataType.F90', 'ColumnDataType', True),
+    ('col_ws', 'column_water_state', 'data_types/ColumnDataType.F90', 'ColumnDataType', True),
+    ('col_wf', 'column_water_flux', 'data_types/ColumnDataType.F90', 'ColumnDataType', True),
+    ('veg_es', 'vegetation_energy_state', 'data_types/VegetationDataType.F90', 'VegetationDataType', True),
+    ('veg_ws', 'vegetation_water_state', 'data_types/VegetationDataType.F90', 'VegetationDataType', True),
+    ('soilstate_vars', 'soilstate_type', 'biogeophys/SoilStateType.F90', 'elm_instMod', True),
+    ('canopystate_vars', 'canopystate_type', 'biogeophys/CanopyStateType.F90', 'elm_instMod', True),
+    ('photosyns_vars', 'photosyns_type', 'biogeophys/PhotosynthesisType.F90', 'elm_instMod', True),
+    ('atm2lnd_vars', 'atm2lnd_type', 'main/atm2lndType.F90', 'elm_instMod', True),
+]
+
+DECL = re.compile(r'^\s*real\s*\(\s*r8\s*\)\s*,([^:]*)::(.*)$', re.I)
+VAR = re.compile(r'(\w+)\s*\(([:,\s]*)\)')
+
+
+def type_body(path, tname):
+    src = open(path).read()
+    m = re.search(r'^\s*type\s*,\s*public\s*::\s*' + tname + r'\b(.*?)^\s*end\s+type',
+                  src, re.S | re.I | re.M)
+    if not m:
+        sys.exit('type %s not found in %s' % (tname, path))
+    return m.group(1)
+
+
+def members(path, tname):
+    """Return [(name, rank)] for every real(r8) pointer array member.
+
+    Members inside a preprocessor block (``#ifdef CPL_BYPASS`` in
+    atm2lnd_type, for one) are skipped: they may not exist in the build.
+    """
+    out = []
+    depth = 0
+    for line in type_body(path, tname).split('\n'):
+        stripped = line.strip()
+        if stripped.startswith('#if'):
+            depth += 1
+            continue
+        if stripped.startswith('#endif'):
+            depth -= 1
+            continue
+        if depth > 0:
+            continue
+        code = line.split('!')[0]
+        m = DECL.match(code)
+        if not m or 'pointer' not in m.group(1).lower():
+            continue
+        rhs = re.sub(r'=>\s*null\s*\(\s*\)', '', m.group(2), flags=re.I)
+        for name, dims in VAR.findall(rhs):
+            rank = dims.count(':')
+            if rank in (1, 2, 3):
+                out.append((name, rank))
+    return out
+
+
+def generate():
+    calls_bgc, calls_bio, uses = [], [], {}
+    worst = ('', 0)
+    for inst, tname, rel, mod, bio in INSTANCES:
+        mem = members(os.path.join(ELM_SRC, rel), tname)
+        uses.setdefault(mod, []).append(inst)
+        for name, rank in mem:
+            label = '%s%%%s' % (inst, name)
+            full = len(LONGEST_TAG) + 1 + len(label) + (3 if rank == 3 else 0)
+            if full > worst[1]:
+                worst = (label, full)
+            line = "    call snap%d(trim(tag)//':%s', %s%%%s)" % (rank, label, inst, name)
+            (calls_bio if bio else calls_bgc).append(line)
+    if worst[1] > LABEL_LEN:
+        sys.exit('label too long (%d > %d): %s' % (worst[1], LABEL_LEN, worst[0]))
+
+    use_lines = []
+    for mod in ('VegetationDataType', 'ColumnDataType', 'elm_instMod'):
+        names = sorted(set(uses.get(mod, [])))
+        use_lines.append('  use %-20s, only : %s' % (mod, ', '.join(names)))
+
+    return TEMPLATE.format(
+        uses='\n'.join(use_lines),
+        nbgc=len(calls_bgc), nbio=len(calls_bio), worst=worst[1],
+        calls_bgc='\n'.join(calls_bgc), calls_bio='\n'.join(calls_bio))
+
+
+TEMPLATE = '''module ElmBgcDiagMod
+  ! GENERATED by components/kelm/tools/gen_elm_bgc_diag.py -- do not edit.
+  !
+  ! BGC boundary recorder for kELM replay (kELM BGC plan, step B1). Writes every
+  ! real(r8) pointer member of ELM's BGC types ({nbgc} members) and, when
+  ! with_biophys is true, of the biophysical types BGC reads ({nbio} members),
+  ! restricted to the soil filters. Silent unless ELM_DIAG is set.
+  ! Longest label: {worst} of 64 characters.
+  !
+  use shr_kind_mod        , only : r8 => shr_kind_r8
+  use decompMod           , only : bounds_type
+  use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, &
+                                   diag_snapshot_int_1d
+{uses}
+  implicit none
+  private
+
+  public :: bgc_diag_snap
+
+  ! Context of the snapshot being written (set by bgc_diag_snap).
+  integer :: begp, endp, begc, endc
+  integer :: nsp, nsc
+  integer, allocatable :: sp(:), sc(:)
+
+contains
+
+  !-----------------------------------------------------------------------
+  subroutine bgc_diag_snap(tag, bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, &
+       with_biophys)
+    character(len=*) , intent(in) :: tag
+    type(bounds_type), intent(in) :: bounds
+    integer          , intent(in) :: num_soilc, filter_soilc(:)
+    integer          , intent(in) :: num_soilp, filter_soilp(:)
+    logical          , intent(in) :: with_biophys
+
+    if (.not. diag_enabled) return
+
+    begp = bounds%begp; endp = bounds%endp
+    begc = bounds%begc; endc = bounds%endc
+    nsp = num_soilp; nsc = num_soilc
+    if (allocated(sp)) deallocate(sp)
+    if (allocated(sc)) deallocate(sc)
+    allocate(sp(max(nsp,1)), sc(max(nsc,1)))
+    sp(1:nsp) = filter_soilp(1:nsp)
+    sc(1:nsc) = filter_soilc(1:nsc)
+
+    call diag_snapshot_int_1d(trim(tag)//':soilp', sp(1:nsp) - begp + 1, nsp)
+    call diag_snapshot_int_1d(trim(tag)//':soilc', sc(1:nsc) - begc + 1, nsc)
+
+{calls_bgc}
+
+    if (with_biophys) then
+{calls_bio}
+    end if
+
+  end subroutine bgc_diag_snap
+
+  !-----------------------------------------------------------------------
+  ! Which entity a member is indexed by, from its first-dimension bounds:
+  ! 1 = patch, 2 = column, 0 = anything else (written whole).
+  integer function entity(lb, ub)
+    integer, intent(in) :: lb, ub
+    entity = 0
+    if (lb == begp .and. ub == endp) entity = 1
+    if (lb == begc .and. ub == endc) entity = 2
+  end function entity
+
+  !-----------------------------------------------------------------------
+  subroutine snap1(label, x)
+    character(len=*), intent(in) :: label
+    real(r8), pointer, intent(in) :: x(:)
+    real(r8), allocatable :: t(:)
+    integer :: i
+    if (.not. associated(x)) return
+    select case (entity(lbound(x,1), ubound(x,1)))
+    case (1)
+       allocate(t(max(nsp,1)))
+       do i = 1, nsp
+          t(i) = x(sp(i))
+       end do
+       call diag_snapshot_1d(label, t, nsp)
+    case (2)
+       allocate(t(max(nsc,1)))
+       do i = 1, nsc
+          t(i) = x(sc(i))
+       end do
+       call diag_snapshot_1d(label, t, nsc)
+    case default
+       allocate(t(size(x)))
+       t(:) = x(:)
+       call diag_snapshot_1d(label, t, size(t))
+    end select
+  end subroutine snap1
+
+  !-----------------------------------------------------------------------
+  subroutine snap2_core(label, x, lb1)
+    character(len=*), intent(in) :: label
+    real(r8)        , intent(in) :: x(:,:)   ! first dim starts at lb1
+    integer         , intent(in) :: lb1
+    real(r8), allocatable :: t(:,:)
+    integer :: i, n2
+    n2 = size(x,2)
+    select case (entity(lb1, lb1 + size(x,1) - 1))
+    case (1)
+       allocate(t(max(nsp,1), max(n2,1)))
+       do i = 1, nsp
+          t(i,1:n2) = x(sp(i)-lb1+1, :)
+       end do
+       call diag_snapshot_2d(label, t, nsp, n2)
+    case (2)
+       allocate(t(max(nsc,1), max(n2,1)))
+       do i = 1, nsc
+          t(i,1:n2) = x(sc(i)-lb1+1, :)
+       end do
+       call diag_snapshot_2d(label, t, nsc, n2)
+    case default
+       allocate(t(size(x,1), n2))
+       t(:,:) = x(:,:)
+       call diag_snapshot_2d(label, t, size(x,1), n2)
+    end select
+  end subroutine snap2_core
+
+  !-----------------------------------------------------------------------
+  subroutine snap2(label, x)
+    character(len=*), intent(in) :: label
+    real(r8), pointer, intent(in) :: x(:,:)
+    if (.not. associated(x)) return
+    call snap2_core(label, x, lbound(x,1))
+  end subroutine snap2
+
+  !-----------------------------------------------------------------------
+  subroutine snap3(label, x)
+    character(len=*), intent(in) :: label
+    real(r8), pointer, intent(in) :: x(:,:,:)
+    integer :: k
+    character(len=8) :: ks
+    if (.not. associated(x)) return
+    do k = lbound(x,3), ubound(x,3)
+       write(ks, '(i0)') k
+       call snap2_core(label//'#'//trim(ks), x(:,:,k), lbound(x,1))
+    end do
+  end subroutine snap3
+
+end module ElmBgcDiagMod
+'''
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--check', action='store_true', help='exit 1 if the module is stale')
+    args = ap.parse_args()
+    text = generate()
+    if args.check:
+        cur = open(OUT).read() if os.path.exists(OUT) else ''
+        sys.exit(0 if cur == text else 1)
+    with open(OUT, 'w') as f:
+        f.write(text)
+    print('wrote', OUT)
+
+
+if __name__ == '__main__':
+    main()
