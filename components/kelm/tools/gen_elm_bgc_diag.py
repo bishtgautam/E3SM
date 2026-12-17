@@ -65,13 +65,70 @@ INSTANCES = [
     ('atm2lnd_vars', 'atm2lnd_type', 'main/atm2lndType.F90', 'elm_instMod', True),
 ]
 
+# Parameters, written once per run as 'bgc_init:<key>%<member>' (whole arrays,
+# no filter). (label key, instance, type name, file, use-module)
+PARAMS = [
+    ('vp', 'veg_vp', 'vegetation_properties_type', 'data_types/VegetationPropertiesType.F90', 'VegetationPropertiesType'),
+    ('dcc', 'decomp_cascade_con', 'decomp_cascade_type', 'biogeochem/CNDecompCascadeConType.F90', 'CNDecompCascadeConType'),
+    ('soc', 'soilordercon', 'soilordercon_type', 'main/SoilorderConType.F90', 'SoilorderConType'),
+    ('dcn', 'DecompCNParamsInst', 'DecompCNParamsType', 'biogeochem/DecompCascadeCNMod.F90', 'DecompCascadeCNMod'),
+    ('sld', 'CNDecompParamsInst', 'CNDecompParamsType', 'biogeochem/SoilLittDecompMod.F90', 'SoilLittDecompMod'),
+    ('phen', 'PhenolParamsInst', 'PnenolParamsType', 'biogeochem/PhenologyMod.F90', 'PhenologyMod'),
+    ('alloc', 'AllocParamsInst', 'AllocParamsType', 'biogeochem/AllocationMod.F90', 'AllocationMod'),
+    ('ndyn', 'CNNDynamicsParamsInst', 'CNNDynamicsParamsType', 'biogeochem/NitrogenDynamicsMod.F90', 'NitrogenDynamicsMod'),
+    ('gapm', 'CNGapMortParamsInst', 'CNGapMortParamsType', 'biogeochem/GapMortalityMod.F90', 'GapMortalityMod'),
+    ('nitr', 'NitrifDenitrifParamsInst', 'NitrifDenitrifParamsType', 'biogeochem/NitrifDenitrifMod.F90', 'NitrifDenitrifMod'),
+    ('svt', 'SoilLittVertTranspParamsInst', 'SoilLittVertTranspParamsType', 'biogeochem/SoilLittVertTranspMod.F90', 'SoilLittVertTranspMod'),
+    ('ch4p', 'CH4ParamsInst', 'CH4ParamsType', 'biogeochem/CH4Mod.F90', 'CH4Mod'),
+    ('share', 'ParamsShareInst', 'ParamsShareType', 'biogeochem/SharedParamsMod.F90', 'SharedParamsMod'),
+]
+
+PDECL = re.compile(r'^\s*(real\s*\(\s*r8\s*\)|integer)\s*(,[^:]*)?::(.*)$', re.I)
+PVAR = re.compile(r'(\w+)\s*(\(([^)]*)\))?')
+
+
+def param_members(path, tname):
+    """Return [(name, base, attr, rank)] for real/integer members of a parameter type.
+
+    base is 'real' or 'int'; attr is 'pointer', 'allocatable' or 'fixed'.
+    Members inside a preprocessor block are skipped.
+    """
+    out = []
+    depth = 0
+    for line in type_body(path, tname).split('\n'):
+        stripped = line.strip()
+        if stripped.startswith('#if'):
+            depth += 1
+            continue
+        if stripped.startswith('#endif'):
+            depth -= 1
+            continue
+        if depth > 0:
+            continue
+        m = PDECL.match(line.split('!')[0])
+        if not m:
+            continue
+        base = 'real' if m.group(1).lower().startswith('real') else 'int'
+        attrs = (m.group(2) or '').lower()
+        attr = 'pointer' if 'pointer' in attrs else ('allocatable' if 'allocatable' in attrs else 'fixed')
+        rhs = re.sub(r'=>\s*null\s*\(\s*\)', '', m.group(3), flags=re.I)
+        rhs = re.sub(r'=[^,]*', '', rhs)          # drop initializers
+        for name, _, dims in PVAR.findall(rhs):
+            if not name or name.lower() == 'null':
+                continue
+            rank = 0 if not dims else dims.count(',') + 1
+            if rank <= 2:
+                out.append((name, base, attr, rank))
+    return out
+
+
 DECL = re.compile(r'^\s*real\s*\(\s*r8\s*\)\s*,([^:]*)::(.*)$', re.I)
 VAR = re.compile(r'(\w+)\s*\(([:,\s]*)\)')
 
 
 def type_body(path, tname):
     src = open(path).read()
-    m = re.search(r'^\s*type\s*,\s*public\s*::\s*' + tname + r'\b(.*?)^\s*end\s+type',
+    m = re.search(r'^\s*type\b[^\n(]*::\s*' + tname + r'\b(.*?)^\s*end\s+type',
                   src, re.S | re.I | re.M)
     if not m:
         sys.exit('type %s not found in %s' % (tname, path))
@@ -124,15 +181,37 @@ def generate():
     if worst[1] > LABEL_LEN:
         sys.exit('label too long (%d > %d): %s' % (worst[1], LABEL_LEN, worst[0]))
 
+    calls_par = []
+    for key, inst, tname, rel, mod in PARAMS:
+        uses.setdefault(mod, []).append(inst)
+        for name, base, attr, rank in param_members(os.path.join(ELM_SRC, rel), tname):
+            label = 'bgc_init:%s%%%s' % (key, name)
+            if len(label) > LABEL_LEN:
+                sys.exit('label too long: ' + label)
+            ref = '%s%%%s' % (inst, name)
+            guard = {'pointer': 'associated(%s)' % ref, 'allocatable': 'allocated(%s)' % ref,
+                     'fixed': ''}[attr]
+            if base == 'int' and rank == 2:
+                continue
+            if base == 'real':
+                call = ["call diag_snapshot_scalar('%s', %s)" % (label, ref),
+                        "call w1('%s', %s)" % (label, ref),
+                        "call w2('%s', %s)" % (label, ref)][rank]
+            else:
+                call = ["call diag_snapshot_scalar('%s', real(%s, r8))" % (label, ref),
+                        "call diag_snapshot_int_1d('%s', %s, size(%s))" % (label, ref, ref)][rank]
+            calls_par.append('    ' + ('if (%s) ' % guard if guard else '') + call)
+
     use_lines = []
-    for mod in ('VegetationDataType', 'ColumnDataType', 'elm_instMod'):
+    for mod in ['VegetationDataType', 'ColumnDataType', 'elm_instMod'] + [p[4] for p in PARAMS]:
         names = sorted(set(uses.get(mod, [])))
         use_lines.append('  use %-20s, only : %s' % (mod, ', '.join(names)))
 
     return TEMPLATE.format(
         uses='\n'.join(use_lines),
-        nbgc=len(calls_bgc), nbio=len(calls_bio), worst=worst[1],
-        calls_bgc='\n'.join(calls_bgc), calls_bio='\n'.join(calls_bio))
+        nbgc=len(calls_bgc), nbio=len(calls_bio), npar=len(calls_par), worst=worst[1],
+        calls_bgc='\n'.join(calls_bgc), calls_bio='\n'.join(calls_bio),
+        calls_par='\n'.join(calls_par))
 
 
 TEMPLATE = '''module ElmBgcDiagMod
@@ -141,12 +220,14 @@ TEMPLATE = '''module ElmBgcDiagMod
   ! BGC boundary recorder for kELM replay (kELM BGC plan, step B1). Writes every
   ! real(r8) pointer member of ELM's BGC types ({nbgc} members) and, when
   ! with_biophys is true, of the biophysical types BGC reads ({nbio} members),
-  ! restricted to the soil filters. Silent unless ELM_DIAG is set.
+  ! restricted to the soil filters. On its first call it also writes the BGC
+  ! parameters once, as 'bgc_init:' records ({npar} members, whole arrays).
+  ! Silent unless ELM_DIAG is set.
   ! Longest label: {worst} of 64 characters.
   !
   use shr_kind_mod        , only : r8 => shr_kind_r8
   use decompMod           , only : bounds_type
-  use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, &
+  use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_scalar, &
                                    diag_snapshot_int_1d
 {uses}
   implicit none
@@ -158,6 +239,7 @@ TEMPLATE = '''module ElmBgcDiagMod
   integer :: begp, endp, begc, endc
   integer :: nsp, nsc
   integer, allocatable :: sp(:), sc(:)
+  logical :: params_written = .false.
 
 contains
 
@@ -181,6 +263,11 @@ contains
     sp(1:nsp) = filter_soilp(1:nsp)
     sc(1:nsc) = filter_soilc(1:nsc)
 
+    if (.not. params_written) then
+       call bgc_diag_params()
+       params_written = .true.
+    end if
+
     call diag_snapshot_int_1d(trim(tag)//':soilp', sp(1:nsp) - begp + 1, nsp)
     call diag_snapshot_int_1d(trim(tag)//':soilc', sc(1:nsc) - begc + 1, nsc)
 
@@ -191,6 +278,26 @@ contains
     end if
 
   end subroutine bgc_diag_snap
+
+  !-----------------------------------------------------------------------
+  subroutine bgc_diag_params()
+    ! The BGC parameters, written whole, once per run.
+{calls_par}
+  end subroutine bgc_diag_params
+
+  !-----------------------------------------------------------------------
+  subroutine w1(label, x)
+    character(len=*), intent(in) :: label
+    real(r8)        , intent(in) :: x(:)
+    call diag_snapshot_1d(label, x, size(x))
+  end subroutine w1
+
+  !-----------------------------------------------------------------------
+  subroutine w2(label, x)
+    character(len=*), intent(in) :: label
+    real(r8)        , intent(in) :: x(:,:)
+    call diag_snapshot_2d(label, x, size(x,1), size(x,2))
+  end subroutine w2
 
   !-----------------------------------------------------------------------
   ! Which entity a member is indexed by, from its first-dimension bounds:
