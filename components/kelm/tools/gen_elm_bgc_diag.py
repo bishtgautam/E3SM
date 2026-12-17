@@ -83,6 +83,15 @@ PARAMS = [
     ('share', 'ParamsShareInst', 'ParamsShareType', 'biogeochem/SharedParamsMod.F90', 'SharedParamsMod'),
 ]
 
+# Loose module scalars the BGC routines read, written once: (label, expression, use).
+EXTRA_INIT = [
+    ('bgc_init:br_mr_Inst', 'br_mr_Inst', ('MaintenanceRespMod', 'br_mr_Inst')),
+    ('bgc_init:nfix_timeconst', 'nfix_timeconst', ('ColumnDataType', 'nfix_timeconst')),
+    ('bgc_init:spinup_state', 'real(spinup_state, r8)', ('elm_varctl', 'spinup_state')),
+    ('bgc_init:nyears_ad_carbon_only', 'real(nyears_ad_carbon_only, r8)', ('elm_varctl', 'nyears_ad_carbon_only')),
+    ('bgc_init:spinup_mortality_factor', 'spinup_mortality_factor', ('elm_varctl', 'spinup_mortality_factor')),
+]
+
 PDECL = re.compile(r'^\s*(real\s*\(\s*r8\s*\)|integer)\s*(,[^:]*)?::(.*)$', re.I)
 PVAR = re.compile(r'(\w+)\s*(\(([^)]*)\))?')
 
@@ -122,6 +131,7 @@ def param_members(path, tname):
     return out
 
 
+IDECL = re.compile(r'^\s*integer\s*,([^:]*)::(.*)$', re.I)
 DECL = re.compile(r'^\s*real\s*\(\s*r8\s*\)\s*,([^:]*)::(.*)$', re.I)
 VAR = re.compile(r'(\w+)\s*\(([:,\s]*)\)')
 
@@ -155,13 +165,18 @@ def members(path, tname):
             continue
         code = line.split('!')[0]
         m = DECL.match(code)
-        if not m or 'pointer' not in m.group(1).lower():
-            continue
-        rhs = re.sub(r'=>\s*null\s*\(\s*\)', '', m.group(2), flags=re.I)
-        for name, dims in VAR.findall(rhs):
-            rank = dims.count(':')
-            if rank in (1, 2, 3):
-                out.append((name, rank))
+        mi = IDECL.match(code)
+        if m and 'pointer' in m.group(1).lower():
+            rhs = re.sub(r'=>\s*null\s*\(\s*\)', '', m.group(2), flags=re.I)
+            for name, dims in VAR.findall(rhs):
+                rank = dims.count(':')
+                if rank in (1, 2, 3):
+                    out.append((name, rank))
+        elif mi and 'pointer' in mi.group(1).lower():
+            rhs = re.sub(r'=>\s*null\s*\(\s*\)', '', mi.group(2), flags=re.I)
+            for name, dims in VAR.findall(rhs):
+                if dims.count(':') == 1:
+                    out.append((name, 'i1'))
     return out
 
 
@@ -174,9 +189,10 @@ def generate():
         for name, rank in mem:
             label = '%s%%%s' % (inst, name)
             full = len(LONGEST_TAG) + 1 + len(label) + (3 if rank == 3 else 0)
+            rank = 'i1' if rank == 'i1' else rank
             if full > worst[1]:
                 worst = (label, full)
-            line = "    call snap%d(trim(tag)//':%s', %s%%%s)" % (rank, label, inst, name)
+            line = "    call snap%s(trim(tag)//':%s', %s%%%s)" % (rank, label, inst, name)
             (calls_bio if bio else calls_bgc).append(line)
     if worst[1] > LABEL_LEN:
         sys.exit('label too long (%d > %d): %s' % (worst[1], LABEL_LEN, worst[0]))
@@ -202,8 +218,14 @@ def generate():
                         "call diag_snapshot_int_1d('%s', %s, size(%s))" % (label, ref, ref)][rank]
             calls_par.append('    ' + ('if (%s) ' % guard if guard else '') + call)
 
+    for label, expr, (mod, name) in EXTRA_INIT:
+        uses.setdefault(mod, []).append(name)
+        calls_par.append("    call diag_snapshot_scalar('%s', %s)" % (label, expr))
+
     use_lines = []
-    for mod in ['VegetationDataType', 'ColumnDataType', 'elm_instMod'] + [p[4] for p in PARAMS]:
+    mods = ['VegetationDataType', 'ColumnDataType', 'elm_instMod'] + [p[4] for p in PARAMS]
+    mods += [m for _, _, (m, _) in EXTRA_INIT if m not in mods]
+    for mod in dict.fromkeys(mods):
         names = sorted(set(uses.get(mod, [])))
         use_lines.append('  use %-20s, only : %s' % (mod, ', '.join(names)))
 
@@ -227,6 +249,9 @@ TEMPLATE = '''module ElmBgcDiagMod
   !
   use shr_kind_mod        , only : r8 => shr_kind_r8
   use decompMod           , only : bounds_type
+  use VegetationType      , only : veg_pp
+  use ColumnType          , only : col_pp
+  use elm_time_manager    , only : get_curr_date, get_step_size, get_days_per_year, get_nstep
   use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_scalar, &
                                    diag_snapshot_int_1d
 {uses}
@@ -270,6 +295,28 @@ contains
 
     call diag_snapshot_int_1d(trim(tag)//':soilp', sp(1:nsp) - begp + 1, nsp)
     call diag_snapshot_int_1d(trim(tag)//':soilc', sc(1:nsc) - begc + 1, nsc)
+
+    ! Clock and topology: the year-gated AD branches read the model year, and
+    ! the replays map soil patches to their PFT and column.
+    block
+      integer :: yr, mon, day, tod, i
+      integer :: iv(max(nsp,1)), pc(max(nsp,1))
+      call get_curr_date(yr, mon, day, tod)
+      call diag_snapshot_scalar(trim(tag)//':year', real(yr, r8))
+      call diag_snapshot_scalar(trim(tag)//':mon', real(mon, r8))
+      call diag_snapshot_scalar(trim(tag)//':day', real(day, r8))
+      call diag_snapshot_scalar(trim(tag)//':tod', real(tod, r8))
+      call diag_snapshot_scalar(trim(tag)//':dt', real(get_step_size(), r8))
+      call diag_snapshot_scalar(trim(tag)//':dayspyr', real(get_days_per_year(), r8))
+      call diag_snapshot_scalar(trim(tag)//':nstep', real(get_nstep(), r8))
+      do i = 1, nsp
+         iv(i) = veg_pp%itype(sp(i))
+         pc(i) = veg_pp%column(sp(i)) - begc + 1
+      end do
+      call diag_snapshot_int_1d(trim(tag)//':itype', iv, nsp)
+      call diag_snapshot_int_1d(trim(tag)//':patch_column', pc, nsp)
+      if (nsp > 0) call diag_snapshot_1d(trim(tag)//':wtcol', veg_pp%wtcol(sp(1:nsp)), nsp)
+    end block
 
 {calls_bgc}
 
@@ -335,6 +382,33 @@ contains
        call diag_snapshot_1d(label, t, size(t))
     end select
   end subroutine snap1
+
+  !-----------------------------------------------------------------------
+  subroutine snapi1(label, x)
+    character(len=*), intent(in) :: label
+    integer, pointer, intent(in) :: x(:)
+    integer, allocatable :: t(:)
+    integer :: i
+    if (.not. associated(x)) return
+    select case (entity(lbound(x,1), ubound(x,1)))
+    case (1)
+       allocate(t(max(nsp,1)))
+       do i = 1, nsp
+          t(i) = x(sp(i))
+       end do
+       call diag_snapshot_int_1d(label, t, nsp)
+    case (2)
+       allocate(t(max(nsc,1)))
+       do i = 1, nsc
+          t(i) = x(sc(i))
+       end do
+       call diag_snapshot_int_1d(label, t, nsc)
+    case default
+       allocate(t(size(x)))
+       t(:) = x(:)
+       call diag_snapshot_int_1d(label, t, size(t))
+    end select
+  end subroutine snapi1
 
   !-----------------------------------------------------------------------
   subroutine snap2_core(label, x, lb1)
