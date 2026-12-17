@@ -98,9 +98,36 @@ EXTRA_INIT = [
     ('bgc_init:ndecomp_cascade_transitions', 'real(ndecomp_cascade_transitions, r8)', ('elm_varpar', 'ndecomp_cascade_transitions')),
     ('bgc_init:i_cwd', 'real(i_cwd, r8)', ('elm_varpar', 'i_cwd')),
     ('bgc_init:zsoi', '@zsoi', ('elm_varcon', 'zsoi')),
+    ('bgc_init:surfprof_exp', 'surfprof_exp', ('VerticalProfileMod', 'surfprof_exp')),
+    ('bgc_init:rootprof_exp', 'rootprof_exp', ('VerticalProfileMod', 'rootprof_exp')),
+    ('bgc_init:exponential_rooting_profile', 'merge(1._r8, 0._r8, exponential_rooting_profile)', ('VerticalProfileMod', 'exponential_rooting_profile')),
+    ('bgc_init:pftspecific_rootingprofile', 'merge(1._r8, 0._r8, pftspecific_rootingprofile)', ('VerticalProfileMod', 'pftspecific_rootingprofile')),
+    ('bgc_init:maxpatch_pft', 'real(maxpatch_pft, r8)', ('elm_varpar', 'maxpatch_pft')),
     ('bgc_init:zisoi', '@zisoi', ('elm_varcon', 'zisoi')),
     ('bgc_init:dzsoi_decomp', '@dzsoi_decomp', ('elm_varcon', 'dzsoi_decomp')),
 ]
+
+# Module-level real allocatable arrays written whole as 'bgc_init:<key>%<name>',
+# imported renamed (<key>_<name>) so they cannot clash: (key, file, module).
+MODULE_ARRAYS = [('pft', 'main/pftvarcon.F90', 'pftvarcon')]
+MDECL = re.compile(r'^\s*real\s*\(\s*r8\s*\)\s*,\s*allocatable\s*::(.*)$', re.I)
+
+
+def module_arrays(path):
+    """Return [(name, rank)] for the module's real(r8) allocatable arrays (before 'contains')."""
+    out = []
+    for line in open(path):
+        if re.match(r'^\s*contains\b', line, re.I):
+            break
+        m = MDECL.match(line.split('!')[0])
+        if not m:
+            continue
+        for name, dims in VAR.findall(m.group(1)):
+            rank = dims.count(':')
+            if rank in (1, 2):
+                out.append((name, rank))
+    return out
+
 
 PDECL = re.compile(r'^\s*(real\s*\(\s*r8\s*\)|integer)\s*(,[^:]*)?::(.*)$', re.I)
 PVAR = re.compile(r'(\w+)\s*(\(([^)]*)\))?')
@@ -235,9 +262,18 @@ def generate():
         else:
             calls_par.append("    call diag_snapshot_scalar('%s', %s)" % (label, expr))
 
+    renames = []
+    for key, rel, mod in MODULE_ARRAYS:
+        for name, rank in module_arrays(os.path.join(ELM_SRC, rel)):
+            alias = '%s_%s' % (key, name)
+            renames.append((mod, '%s => %s' % (alias, name)))
+            calls_par.append("    if (allocated(%s)) call w%d('bgc_init:%s%%%s', %s)" % (alias, rank, key, name, alias))
+
     use_lines = []
     mods = ['VegetationDataType', 'ColumnDataType', 'elm_instMod'] + [p[4] for p in PARAMS]
     mods += [m for _, _, (m, _) in EXTRA_INIT if m not in mods]
+    for mod, ren in renames:
+        use_lines.append('  use %-20s, only : %s' % (mod, ren))
     for mod in dict.fromkeys(mods):
         names = sorted(set(uses.get(mod, [])))
         use_lines.append('  use %-20s, only : %s' % (mod, ', '.join(names)))
@@ -327,6 +363,7 @@ contains
          pc(i) = veg_pp%column(sp(i)) - begc + 1
       end do
       call diag_snapshot_int_1d(trim(tag)//':itype', iv, nsp)
+      if (nsc > 0) call diag_snapshot_int_1d(trim(tag)//':nlevbed', col_pp%nlevbed(sc(1:nsc)), nsc)
       call diag_snapshot_int_1d(trim(tag)//':patch_column', pc, nsp)
       if (nsp > 0) call diag_snapshot_1d(trim(tag)//':wtcol', veg_pp%wtcol(sp(1:nsp)), nsp)
     end block

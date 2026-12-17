@@ -5,7 +5,7 @@ module ElmBgcDiagMod
   ! real(r8) pointer member of ELM's BGC types (1453 members) and, when
   ! with_biophys is true, of the biophysical types BGC reads (438 members),
   ! restricted to the soil filters. On its first call it also writes the BGC
-  ! parameters once, as 'bgc_init:' records (272 members, whole arrays).
+  ! parameters once, as 'bgc_init:' records (452 members, whole arrays).
   ! Silent unless ELM_DIAG is set.
   ! Longest label: 53 of 64 characters.
   !
@@ -16,6 +16,181 @@ module ElmBgcDiagMod
   use elm_time_manager    , only : get_curr_date, get_step_size, get_days_per_year, get_nstep
   use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_scalar, &
                                    diag_snapshot_int_1d
+  use pftvarcon           , only : pft_dleaf => dleaf
+  use pftvarcon           , only : pft_c3psn => c3psn
+  use pftvarcon           , only : pft_xl => xl
+  use pftvarcon           , only : pft_rhol => rhol
+  use pftvarcon           , only : pft_rhos => rhos
+  use pftvarcon           , only : pft_taul => taul
+  use pftvarcon           , only : pft_taus => taus
+  use pftvarcon           , only : pft_z0mr => z0mr
+  use pftvarcon           , only : pft_displar => displar
+  use pftvarcon           , only : pft_roota_par => roota_par
+  use pftvarcon           , only : pft_rootb_par => rootb_par
+  use pftvarcon           , only : pft_crop => crop
+  use pftvarcon           , only : pft_percrop => percrop
+  use pftvarcon           , only : pft_irrigated => irrigated
+  use pftvarcon           , only : pft_smpso => smpso
+  use pftvarcon           , only : pft_smpsc => smpsc
+  use pftvarcon           , only : pft_fnitr => fnitr
+  use pftvarcon           , only : pft_slatop => slatop
+  use pftvarcon           , only : pft_dsladlai => dsladlai
+  use pftvarcon           , only : pft_leafcn => leafcn
+  use pftvarcon           , only : pft_flnr => flnr
+  use pftvarcon           , only : pft_woody => woody
+  use pftvarcon           , only : pft_lflitcn => lflitcn
+  use pftvarcon           , only : pft_frootcn => frootcn
+  use pftvarcon           , only : pft_livewdcn => livewdcn
+  use pftvarcon           , only : pft_deadwdcn => deadwdcn
+  use pftvarcon           , only : pft_grperc => grperc
+  use pftvarcon           , only : pft_grpnow => grpnow
+  use pftvarcon           , only : pft_rootprof_beta => rootprof_beta
+  use pftvarcon           , only : pft_leafcp => leafcp
+  use pftvarcon           , only : pft_lflitcp => lflitcp
+  use pftvarcon           , only : pft_frootcp => frootcp
+  use pftvarcon           , only : pft_livewdcp => livewdcp
+  use pftvarcon           , only : pft_deadwdcp => deadwdcp
+  use pftvarcon           , only : pft_graincn => graincn
+  use pftvarcon           , only : pft_graincp => graincp
+  use pftvarcon           , only : pft_mxtmp => mxtmp
+  use pftvarcon           , only : pft_baset => baset
+  use pftvarcon           , only : pft_declfact => declfact
+  use pftvarcon           , only : pft_bfact => bfact
+  use pftvarcon           , only : pft_aleaff => aleaff
+  use pftvarcon           , only : pft_arootf => arootf
+  use pftvarcon           , only : pft_astemf => astemf
+  use pftvarcon           , only : pft_arooti => arooti
+  use pftvarcon           , only : pft_fleafi => fleafi
+  use pftvarcon           , only : pft_allconsl => allconsl
+  use pftvarcon           , only : pft_allconss => allconss
+  use pftvarcon           , only : pft_ztopmx => ztopmx
+  use pftvarcon           , only : pft_laimx => laimx
+  use pftvarcon           , only : pft_gddmin => gddmin
+  use pftvarcon           , only : pft_hybgdd => hybgdd
+  use pftvarcon           , only : pft_lfemerg => lfemerg
+  use pftvarcon           , only : pft_grnfill => grnfill
+  use pftvarcon           , only : pft_planttemp => planttemp
+  use pftvarcon           , only : pft_minplanttemp => minplanttemp
+  use pftvarcon           , only : pft_senestemp => senestemp
+  use pftvarcon           , only : pft_min_days_senes => min_days_senes
+  use pftvarcon           , only : pft_froot_leaf => froot_leaf
+  use pftvarcon           , only : pft_stem_leaf => stem_leaf
+  use pftvarcon           , only : pft_croot_stem => croot_stem
+  use pftvarcon           , only : pft_flivewd => flivewd
+  use pftvarcon           , only : pft_fcur => fcur
+  use pftvarcon           , only : pft_lf_flab => lf_flab
+  use pftvarcon           , only : pft_lf_fcel => lf_fcel
+  use pftvarcon           , only : pft_lf_flig => lf_flig
+  use pftvarcon           , only : pft_fr_flab => fr_flab
+  use pftvarcon           , only : pft_fr_fcel => fr_fcel
+  use pftvarcon           , only : pft_fr_flig => fr_flig
+  use pftvarcon           , only : pft_leaf_long => leaf_long
+  use pftvarcon           , only : pft_froot_long => froot_long
+  use pftvarcon           , only : pft_evergreen => evergreen
+  use pftvarcon           , only : pft_stress_decid => stress_decid
+  use pftvarcon           , only : pft_season_decid => season_decid
+  use pftvarcon           , only : pft_pconv => pconv
+  use pftvarcon           , only : pft_pprod10 => pprod10
+  use pftvarcon           , only : pft_pprod100 => pprod100
+  use pftvarcon           , only : pft_pprodharv10 => pprodharv10
+  use pftvarcon           , only : pft_cc_leaf => cc_leaf
+  use pftvarcon           , only : pft_cc_lstem => cc_lstem
+  use pftvarcon           , only : pft_cc_dstem => cc_dstem
+  use pftvarcon           , only : pft_cc_other => cc_other
+  use pftvarcon           , only : pft_fm_leaf => fm_leaf
+  use pftvarcon           , only : pft_fm_lstem => fm_lstem
+  use pftvarcon           , only : pft_fm_dstem => fm_dstem
+  use pftvarcon           , only : pft_fm_other => fm_other
+  use pftvarcon           , only : pft_fm_root => fm_root
+  use pftvarcon           , only : pft_fm_lroot => fm_lroot
+  use pftvarcon           , only : pft_fm_droot => fm_droot
+  use pftvarcon           , only : pft_fsr_pft => fsr_pft
+  use pftvarcon           , only : pft_fd_pft => fd_pft
+  use pftvarcon           , only : pft_manunitro => manunitro
+  use pftvarcon           , only : pft_fleafcn => fleafcn
+  use pftvarcon           , only : pft_ffrootcn => ffrootcn
+  use pftvarcon           , only : pft_fstemcn => fstemcn
+  use pftvarcon           , only : pft_presharv => presharv
+  use pftvarcon           , only : pft_convfact => convfact
+  use pftvarcon           , only : pft_fyield => fyield
+  use pftvarcon           , only : pft_root_dmx => root_dmx
+  use pftvarcon           , only : pft_VMAX_PLANT_NH4 => VMAX_PLANT_NH4
+  use pftvarcon           , only : pft_VMAX_PLANT_NO3 => VMAX_PLANT_NO3
+  use pftvarcon           , only : pft_VMAX_PLANT_P => VMAX_PLANT_P
+  use pftvarcon           , only : pft_VMAX_MINSURF_P_vr => VMAX_MINSURF_P_vr
+  use pftvarcon           , only : pft_KM_PLANT_NH4 => KM_PLANT_NH4
+  use pftvarcon           , only : pft_KM_PLANT_NO3 => KM_PLANT_NO3
+  use pftvarcon           , only : pft_KM_PLANT_P => KM_PLANT_P
+  use pftvarcon           , only : pft_KM_MINSURF_P_vr => KM_MINSURF_P_vr
+  use pftvarcon           , only : pft_decompmicc_patch_vr => decompmicc_patch_vr
+  use pftvarcon           , only : pft_alpha_nfix => alpha_nfix
+  use pftvarcon           , only : pft_alpha_ptase => alpha_ptase
+  use pftvarcon           , only : pft_ccost_nfix => ccost_nfix
+  use pftvarcon           , only : pft_pcost_nfix => pcost_nfix
+  use pftvarcon           , only : pft_ccost_ptase => ccost_ptase
+  use pftvarcon           , only : pft_ncost_ptase => ncost_ptase
+  use pftvarcon           , only : pft_VMAX_NFIX => VMAX_NFIX
+  use pftvarcon           , only : pft_KM_NFIX => KM_NFIX
+  use pftvarcon           , only : pft_VMAX_PTASE => VMAX_PTASE
+  use pftvarcon           , only : pft_i_vc => i_vc
+  use pftvarcon           , only : pft_s_vc => s_vc
+  use pftvarcon           , only : pft_nsc_rtime => nsc_rtime
+  use pftvarcon           , only : pft_pinit_beta1 => pinit_beta1
+  use pftvarcon           , only : pft_pinit_beta2 => pinit_beta2
+  use pftvarcon           , only : pft_leafcn_obs => leafcn_obs
+  use pftvarcon           , only : pft_frootcn_obs => frootcn_obs
+  use pftvarcon           , only : pft_livewdcn_obs => livewdcn_obs
+  use pftvarcon           , only : pft_deadwdcn_obs => deadwdcn_obs
+  use pftvarcon           , only : pft_leafcp_obs => leafcp_obs
+  use pftvarcon           , only : pft_frootcp_obs => frootcp_obs
+  use pftvarcon           , only : pft_livewdcp_obs => livewdcp_obs
+  use pftvarcon           , only : pft_deadwdcp_obs => deadwdcp_obs
+  use pftvarcon           , only : pft_leafcn_obs_flex => leafcn_obs_flex
+  use pftvarcon           , only : pft_frootcn_obs_flex => frootcn_obs_flex
+  use pftvarcon           , only : pft_livewdcn_obs_flex => livewdcn_obs_flex
+  use pftvarcon           , only : pft_deadwdcn_obs_flex => deadwdcn_obs_flex
+  use pftvarcon           , only : pft_leafcp_obs_flex => leafcp_obs_flex
+  use pftvarcon           , only : pft_frootcp_obs_flex => frootcp_obs_flex
+  use pftvarcon           , only : pft_livewdcp_obs_flex => livewdcp_obs_flex
+  use pftvarcon           , only : pft_deadwdcp_obs_flex => deadwdcp_obs_flex
+  use pftvarcon           , only : pft_fnr => fnr
+  use pftvarcon           , only : pft_act25 => act25
+  use pftvarcon           , only : pft_kcha => kcha
+  use pftvarcon           , only : pft_koha => koha
+  use pftvarcon           , only : pft_cpha => cpha
+  use pftvarcon           , only : pft_vcmaxha => vcmaxha
+  use pftvarcon           , only : pft_jmaxha => jmaxha
+  use pftvarcon           , only : pft_tpuha => tpuha
+  use pftvarcon           , only : pft_lmrha => lmrha
+  use pftvarcon           , only : pft_vcmaxhd => vcmaxhd
+  use pftvarcon           , only : pft_jmaxhd => jmaxhd
+  use pftvarcon           , only : pft_tpuhd => tpuhd
+  use pftvarcon           , only : pft_lmrhd => lmrhd
+  use pftvarcon           , only : pft_lmrse => lmrse
+  use pftvarcon           , only : pft_qe => qe
+  use pftvarcon           , only : pft_theta_cj => theta_cj
+  use pftvarcon           , only : pft_bbbopt => bbbopt
+  use pftvarcon           , only : pft_mbbopt => mbbopt
+  use pftvarcon           , only : pft_nstor => nstor
+  use pftvarcon           , only : pft_br_xr => br_xr
+  use pftvarcon           , only : pft_vcmax_np1 => vcmax_np1
+  use pftvarcon           , only : pft_vcmax_np2 => vcmax_np2
+  use pftvarcon           , only : pft_vcmax_np3 => vcmax_np3
+  use pftvarcon           , only : pft_vcmax_np4 => vcmax_np4
+  use pftvarcon           , only : pft_gcbc_p => gcbc_p
+  use pftvarcon           , only : pft_gcbc_q => gcbc_q
+  use pftvarcon           , only : pft_gcbr_p => gcbr_p
+  use pftvarcon           , only : pft_gcbr_q => gcbr_q
+  use pftvarcon           , only : pft_bendresist => bendresist
+  use pftvarcon           , only : pft_vegshape => vegshape
+  use pftvarcon           , only : pft_stocking => stocking
+  use pftvarcon           , only : pft_taper => taper
+  use pftvarcon           , only : pft_climatezone => climatezone
+  use pftvarcon           , only : pft_nonvascular => nonvascular
+  use pftvarcon           , only : pft_needleleaf => needleleaf
+  use pftvarcon           , only : pft_graminoid => graminoid
+  use pftvarcon           , only : pft_temp_iscft => temp_iscft
+  use pftvarcon           , only : pft_nfixer => nfixer
   use VegetationDataType  , only : veg_cf, veg_cs, veg_es, veg_nf, veg_ns, veg_pf, veg_ps, veg_ws
   use ColumnDataType      , only : col_cf, col_cs, col_es, col_nf, col_ns, col_pf, col_ps, col_wf, col_ws, nfix_timeconst
   use elm_instMod         , only : atm2lnd_vars, canopystate_vars, ch4_vars, cnstate_vars, photosyns_vars, soilstate_vars
@@ -34,8 +209,9 @@ module ElmBgcDiagMod
   use SharedParamsMod     , only : ParamsShareInst, anoxia_wtsat
   use MaintenanceRespMod  , only : br_mr_Inst
   use elm_varctl          , only : anoxia, nyears_ad_carbon_only, spinup_mortality_factor, spinup_state
-  use elm_varpar          , only : i_cwd, ndecomp_cascade_transitions, ndecomp_pools, nlevdecomp, nlevdecomp_full
+  use elm_varpar          , only : i_cwd, maxpatch_pft, ndecomp_cascade_transitions, ndecomp_pools, nlevdecomp, nlevdecomp_full
   use elm_varcon          , only : dzsoi_decomp, zisoi, zsoi
+  use VerticalProfileMod  , only : exponential_rooting_profile, pftspecific_rootingprofile, rootprof_exp, surfprof_exp
   implicit none
   private
 
@@ -95,6 +271,7 @@ contains
          pc(i) = veg_pp%column(sp(i)) - begc + 1
       end do
       call diag_snapshot_int_1d(trim(tag)//':itype', iv, nsp)
+      if (nsc > 0) call diag_snapshot_int_1d(trim(tag)//':nlevbed', col_pp%nlevbed(sc(1:nsc)), nsc)
       call diag_snapshot_int_1d(trim(tag)//':patch_column', pc, nsp)
       if (nsp > 0) call diag_snapshot_1d(trim(tag)//':wtcol', veg_pp%wtcol(sp(1:nsp)), nsp)
     end block
@@ -2269,8 +2446,188 @@ contains
     call diag_snapshot_scalar('bgc_init:ndecomp_cascade_transitions', real(ndecomp_cascade_transitions, r8))
     call diag_snapshot_scalar('bgc_init:i_cwd', real(i_cwd, r8))
     if (allocated(zsoi)) call w1('bgc_init:zsoi', zsoi)
+    call diag_snapshot_scalar('bgc_init:surfprof_exp', surfprof_exp)
+    call diag_snapshot_scalar('bgc_init:rootprof_exp', rootprof_exp)
+    call diag_snapshot_scalar('bgc_init:exponential_rooting_profile', merge(1._r8, 0._r8, exponential_rooting_profile))
+    call diag_snapshot_scalar('bgc_init:pftspecific_rootingprofile', merge(1._r8, 0._r8, pftspecific_rootingprofile))
+    call diag_snapshot_scalar('bgc_init:maxpatch_pft', real(maxpatch_pft, r8))
     if (allocated(zisoi)) call w1('bgc_init:zisoi', zisoi)
     if (allocated(dzsoi_decomp)) call w1('bgc_init:dzsoi_decomp', dzsoi_decomp)
+    if (allocated(pft_dleaf)) call w1('bgc_init:pft%dleaf', pft_dleaf)
+    if (allocated(pft_c3psn)) call w1('bgc_init:pft%c3psn', pft_c3psn)
+    if (allocated(pft_xl)) call w1('bgc_init:pft%xl', pft_xl)
+    if (allocated(pft_rhol)) call w2('bgc_init:pft%rhol', pft_rhol)
+    if (allocated(pft_rhos)) call w2('bgc_init:pft%rhos', pft_rhos)
+    if (allocated(pft_taul)) call w2('bgc_init:pft%taul', pft_taul)
+    if (allocated(pft_taus)) call w2('bgc_init:pft%taus', pft_taus)
+    if (allocated(pft_z0mr)) call w1('bgc_init:pft%z0mr', pft_z0mr)
+    if (allocated(pft_displar)) call w1('bgc_init:pft%displar', pft_displar)
+    if (allocated(pft_roota_par)) call w1('bgc_init:pft%roota_par', pft_roota_par)
+    if (allocated(pft_rootb_par)) call w1('bgc_init:pft%rootb_par', pft_rootb_par)
+    if (allocated(pft_crop)) call w1('bgc_init:pft%crop', pft_crop)
+    if (allocated(pft_percrop)) call w1('bgc_init:pft%percrop', pft_percrop)
+    if (allocated(pft_irrigated)) call w1('bgc_init:pft%irrigated', pft_irrigated)
+    if (allocated(pft_smpso)) call w1('bgc_init:pft%smpso', pft_smpso)
+    if (allocated(pft_smpsc)) call w1('bgc_init:pft%smpsc', pft_smpsc)
+    if (allocated(pft_fnitr)) call w1('bgc_init:pft%fnitr', pft_fnitr)
+    if (allocated(pft_slatop)) call w1('bgc_init:pft%slatop', pft_slatop)
+    if (allocated(pft_dsladlai)) call w1('bgc_init:pft%dsladlai', pft_dsladlai)
+    if (allocated(pft_leafcn)) call w1('bgc_init:pft%leafcn', pft_leafcn)
+    if (allocated(pft_flnr)) call w1('bgc_init:pft%flnr', pft_flnr)
+    if (allocated(pft_woody)) call w1('bgc_init:pft%woody', pft_woody)
+    if (allocated(pft_lflitcn)) call w1('bgc_init:pft%lflitcn', pft_lflitcn)
+    if (allocated(pft_frootcn)) call w1('bgc_init:pft%frootcn', pft_frootcn)
+    if (allocated(pft_livewdcn)) call w1('bgc_init:pft%livewdcn', pft_livewdcn)
+    if (allocated(pft_deadwdcn)) call w1('bgc_init:pft%deadwdcn', pft_deadwdcn)
+    if (allocated(pft_grperc)) call w1('bgc_init:pft%grperc', pft_grperc)
+    if (allocated(pft_grpnow)) call w1('bgc_init:pft%grpnow', pft_grpnow)
+    if (allocated(pft_rootprof_beta)) call w1('bgc_init:pft%rootprof_beta', pft_rootprof_beta)
+    if (allocated(pft_leafcp)) call w1('bgc_init:pft%leafcp', pft_leafcp)
+    if (allocated(pft_lflitcp)) call w1('bgc_init:pft%lflitcp', pft_lflitcp)
+    if (allocated(pft_frootcp)) call w1('bgc_init:pft%frootcp', pft_frootcp)
+    if (allocated(pft_livewdcp)) call w1('bgc_init:pft%livewdcp', pft_livewdcp)
+    if (allocated(pft_deadwdcp)) call w1('bgc_init:pft%deadwdcp', pft_deadwdcp)
+    if (allocated(pft_graincn)) call w1('bgc_init:pft%graincn', pft_graincn)
+    if (allocated(pft_graincp)) call w1('bgc_init:pft%graincp', pft_graincp)
+    if (allocated(pft_mxtmp)) call w1('bgc_init:pft%mxtmp', pft_mxtmp)
+    if (allocated(pft_baset)) call w1('bgc_init:pft%baset', pft_baset)
+    if (allocated(pft_declfact)) call w1('bgc_init:pft%declfact', pft_declfact)
+    if (allocated(pft_bfact)) call w1('bgc_init:pft%bfact', pft_bfact)
+    if (allocated(pft_aleaff)) call w1('bgc_init:pft%aleaff', pft_aleaff)
+    if (allocated(pft_arootf)) call w1('bgc_init:pft%arootf', pft_arootf)
+    if (allocated(pft_astemf)) call w1('bgc_init:pft%astemf', pft_astemf)
+    if (allocated(pft_arooti)) call w1('bgc_init:pft%arooti', pft_arooti)
+    if (allocated(pft_fleafi)) call w1('bgc_init:pft%fleafi', pft_fleafi)
+    if (allocated(pft_allconsl)) call w1('bgc_init:pft%allconsl', pft_allconsl)
+    if (allocated(pft_allconss)) call w1('bgc_init:pft%allconss', pft_allconss)
+    if (allocated(pft_ztopmx)) call w1('bgc_init:pft%ztopmx', pft_ztopmx)
+    if (allocated(pft_laimx)) call w1('bgc_init:pft%laimx', pft_laimx)
+    if (allocated(pft_gddmin)) call w1('bgc_init:pft%gddmin', pft_gddmin)
+    if (allocated(pft_hybgdd)) call w1('bgc_init:pft%hybgdd', pft_hybgdd)
+    if (allocated(pft_lfemerg)) call w1('bgc_init:pft%lfemerg', pft_lfemerg)
+    if (allocated(pft_grnfill)) call w1('bgc_init:pft%grnfill', pft_grnfill)
+    if (allocated(pft_planttemp)) call w1('bgc_init:pft%planttemp', pft_planttemp)
+    if (allocated(pft_minplanttemp)) call w1('bgc_init:pft%minplanttemp', pft_minplanttemp)
+    if (allocated(pft_senestemp)) call w1('bgc_init:pft%senestemp', pft_senestemp)
+    if (allocated(pft_min_days_senes)) call w1('bgc_init:pft%min_days_senes', pft_min_days_senes)
+    if (allocated(pft_froot_leaf)) call w1('bgc_init:pft%froot_leaf', pft_froot_leaf)
+    if (allocated(pft_stem_leaf)) call w1('bgc_init:pft%stem_leaf', pft_stem_leaf)
+    if (allocated(pft_croot_stem)) call w1('bgc_init:pft%croot_stem', pft_croot_stem)
+    if (allocated(pft_flivewd)) call w1('bgc_init:pft%flivewd', pft_flivewd)
+    if (allocated(pft_fcur)) call w1('bgc_init:pft%fcur', pft_fcur)
+    if (allocated(pft_lf_flab)) call w1('bgc_init:pft%lf_flab', pft_lf_flab)
+    if (allocated(pft_lf_fcel)) call w1('bgc_init:pft%lf_fcel', pft_lf_fcel)
+    if (allocated(pft_lf_flig)) call w1('bgc_init:pft%lf_flig', pft_lf_flig)
+    if (allocated(pft_fr_flab)) call w1('bgc_init:pft%fr_flab', pft_fr_flab)
+    if (allocated(pft_fr_fcel)) call w1('bgc_init:pft%fr_fcel', pft_fr_fcel)
+    if (allocated(pft_fr_flig)) call w1('bgc_init:pft%fr_flig', pft_fr_flig)
+    if (allocated(pft_leaf_long)) call w1('bgc_init:pft%leaf_long', pft_leaf_long)
+    if (allocated(pft_froot_long)) call w1('bgc_init:pft%froot_long', pft_froot_long)
+    if (allocated(pft_evergreen)) call w1('bgc_init:pft%evergreen', pft_evergreen)
+    if (allocated(pft_stress_decid)) call w1('bgc_init:pft%stress_decid', pft_stress_decid)
+    if (allocated(pft_season_decid)) call w1('bgc_init:pft%season_decid', pft_season_decid)
+    if (allocated(pft_pconv)) call w1('bgc_init:pft%pconv', pft_pconv)
+    if (allocated(pft_pprod10)) call w1('bgc_init:pft%pprod10', pft_pprod10)
+    if (allocated(pft_pprod100)) call w1('bgc_init:pft%pprod100', pft_pprod100)
+    if (allocated(pft_pprodharv10)) call w1('bgc_init:pft%pprodharv10', pft_pprodharv10)
+    if (allocated(pft_cc_leaf)) call w1('bgc_init:pft%cc_leaf', pft_cc_leaf)
+    if (allocated(pft_cc_lstem)) call w1('bgc_init:pft%cc_lstem', pft_cc_lstem)
+    if (allocated(pft_cc_dstem)) call w1('bgc_init:pft%cc_dstem', pft_cc_dstem)
+    if (allocated(pft_cc_other)) call w1('bgc_init:pft%cc_other', pft_cc_other)
+    if (allocated(pft_fm_leaf)) call w1('bgc_init:pft%fm_leaf', pft_fm_leaf)
+    if (allocated(pft_fm_lstem)) call w1('bgc_init:pft%fm_lstem', pft_fm_lstem)
+    if (allocated(pft_fm_dstem)) call w1('bgc_init:pft%fm_dstem', pft_fm_dstem)
+    if (allocated(pft_fm_other)) call w1('bgc_init:pft%fm_other', pft_fm_other)
+    if (allocated(pft_fm_root)) call w1('bgc_init:pft%fm_root', pft_fm_root)
+    if (allocated(pft_fm_lroot)) call w1('bgc_init:pft%fm_lroot', pft_fm_lroot)
+    if (allocated(pft_fm_droot)) call w1('bgc_init:pft%fm_droot', pft_fm_droot)
+    if (allocated(pft_fsr_pft)) call w1('bgc_init:pft%fsr_pft', pft_fsr_pft)
+    if (allocated(pft_fd_pft)) call w1('bgc_init:pft%fd_pft', pft_fd_pft)
+    if (allocated(pft_manunitro)) call w1('bgc_init:pft%manunitro', pft_manunitro)
+    if (allocated(pft_fleafcn)) call w1('bgc_init:pft%fleafcn', pft_fleafcn)
+    if (allocated(pft_ffrootcn)) call w1('bgc_init:pft%ffrootcn', pft_ffrootcn)
+    if (allocated(pft_fstemcn)) call w1('bgc_init:pft%fstemcn', pft_fstemcn)
+    if (allocated(pft_presharv)) call w1('bgc_init:pft%presharv', pft_presharv)
+    if (allocated(pft_convfact)) call w1('bgc_init:pft%convfact', pft_convfact)
+    if (allocated(pft_fyield)) call w1('bgc_init:pft%fyield', pft_fyield)
+    if (allocated(pft_root_dmx)) call w1('bgc_init:pft%root_dmx', pft_root_dmx)
+    if (allocated(pft_VMAX_PLANT_NH4)) call w1('bgc_init:pft%VMAX_PLANT_NH4', pft_VMAX_PLANT_NH4)
+    if (allocated(pft_VMAX_PLANT_NO3)) call w1('bgc_init:pft%VMAX_PLANT_NO3', pft_VMAX_PLANT_NO3)
+    if (allocated(pft_VMAX_PLANT_P)) call w1('bgc_init:pft%VMAX_PLANT_P', pft_VMAX_PLANT_P)
+    if (allocated(pft_VMAX_MINSURF_P_vr)) call w2('bgc_init:pft%VMAX_MINSURF_P_vr', pft_VMAX_MINSURF_P_vr)
+    if (allocated(pft_KM_PLANT_NH4)) call w1('bgc_init:pft%KM_PLANT_NH4', pft_KM_PLANT_NH4)
+    if (allocated(pft_KM_PLANT_NO3)) call w1('bgc_init:pft%KM_PLANT_NO3', pft_KM_PLANT_NO3)
+    if (allocated(pft_KM_PLANT_P)) call w1('bgc_init:pft%KM_PLANT_P', pft_KM_PLANT_P)
+    if (allocated(pft_KM_MINSURF_P_vr)) call w2('bgc_init:pft%KM_MINSURF_P_vr', pft_KM_MINSURF_P_vr)
+    if (allocated(pft_decompmicc_patch_vr)) call w2('bgc_init:pft%decompmicc_patch_vr', pft_decompmicc_patch_vr)
+    if (allocated(pft_alpha_nfix)) call w1('bgc_init:pft%alpha_nfix', pft_alpha_nfix)
+    if (allocated(pft_alpha_ptase)) call w1('bgc_init:pft%alpha_ptase', pft_alpha_ptase)
+    if (allocated(pft_ccost_nfix)) call w1('bgc_init:pft%ccost_nfix', pft_ccost_nfix)
+    if (allocated(pft_pcost_nfix)) call w1('bgc_init:pft%pcost_nfix', pft_pcost_nfix)
+    if (allocated(pft_ccost_ptase)) call w1('bgc_init:pft%ccost_ptase', pft_ccost_ptase)
+    if (allocated(pft_ncost_ptase)) call w1('bgc_init:pft%ncost_ptase', pft_ncost_ptase)
+    if (allocated(pft_VMAX_NFIX)) call w1('bgc_init:pft%VMAX_NFIX', pft_VMAX_NFIX)
+    if (allocated(pft_KM_NFIX)) call w1('bgc_init:pft%KM_NFIX', pft_KM_NFIX)
+    if (allocated(pft_VMAX_PTASE)) call w1('bgc_init:pft%VMAX_PTASE', pft_VMAX_PTASE)
+    if (allocated(pft_i_vc)) call w1('bgc_init:pft%i_vc', pft_i_vc)
+    if (allocated(pft_s_vc)) call w1('bgc_init:pft%s_vc', pft_s_vc)
+    if (allocated(pft_nsc_rtime)) call w1('bgc_init:pft%nsc_rtime', pft_nsc_rtime)
+    if (allocated(pft_pinit_beta1)) call w1('bgc_init:pft%pinit_beta1', pft_pinit_beta1)
+    if (allocated(pft_pinit_beta2)) call w1('bgc_init:pft%pinit_beta2', pft_pinit_beta2)
+    if (allocated(pft_leafcn_obs)) call w1('bgc_init:pft%leafcn_obs', pft_leafcn_obs)
+    if (allocated(pft_frootcn_obs)) call w1('bgc_init:pft%frootcn_obs', pft_frootcn_obs)
+    if (allocated(pft_livewdcn_obs)) call w1('bgc_init:pft%livewdcn_obs', pft_livewdcn_obs)
+    if (allocated(pft_deadwdcn_obs)) call w1('bgc_init:pft%deadwdcn_obs', pft_deadwdcn_obs)
+    if (allocated(pft_leafcp_obs)) call w1('bgc_init:pft%leafcp_obs', pft_leafcp_obs)
+    if (allocated(pft_frootcp_obs)) call w1('bgc_init:pft%frootcp_obs', pft_frootcp_obs)
+    if (allocated(pft_livewdcp_obs)) call w1('bgc_init:pft%livewdcp_obs', pft_livewdcp_obs)
+    if (allocated(pft_deadwdcp_obs)) call w1('bgc_init:pft%deadwdcp_obs', pft_deadwdcp_obs)
+    if (allocated(pft_leafcn_obs_flex)) call w2('bgc_init:pft%leafcn_obs_flex', pft_leafcn_obs_flex)
+    if (allocated(pft_frootcn_obs_flex)) call w2('bgc_init:pft%frootcn_obs_flex', pft_frootcn_obs_flex)
+    if (allocated(pft_livewdcn_obs_flex)) call w2('bgc_init:pft%livewdcn_obs_flex', pft_livewdcn_obs_flex)
+    if (allocated(pft_deadwdcn_obs_flex)) call w2('bgc_init:pft%deadwdcn_obs_flex', pft_deadwdcn_obs_flex)
+    if (allocated(pft_leafcp_obs_flex)) call w2('bgc_init:pft%leafcp_obs_flex', pft_leafcp_obs_flex)
+    if (allocated(pft_frootcp_obs_flex)) call w2('bgc_init:pft%frootcp_obs_flex', pft_frootcp_obs_flex)
+    if (allocated(pft_livewdcp_obs_flex)) call w2('bgc_init:pft%livewdcp_obs_flex', pft_livewdcp_obs_flex)
+    if (allocated(pft_deadwdcp_obs_flex)) call w2('bgc_init:pft%deadwdcp_obs_flex', pft_deadwdcp_obs_flex)
+    if (allocated(pft_fnr)) call w1('bgc_init:pft%fnr', pft_fnr)
+    if (allocated(pft_act25)) call w1('bgc_init:pft%act25', pft_act25)
+    if (allocated(pft_kcha)) call w1('bgc_init:pft%kcha', pft_kcha)
+    if (allocated(pft_koha)) call w1('bgc_init:pft%koha', pft_koha)
+    if (allocated(pft_cpha)) call w1('bgc_init:pft%cpha', pft_cpha)
+    if (allocated(pft_vcmaxha)) call w1('bgc_init:pft%vcmaxha', pft_vcmaxha)
+    if (allocated(pft_jmaxha)) call w1('bgc_init:pft%jmaxha', pft_jmaxha)
+    if (allocated(pft_tpuha)) call w1('bgc_init:pft%tpuha', pft_tpuha)
+    if (allocated(pft_lmrha)) call w1('bgc_init:pft%lmrha', pft_lmrha)
+    if (allocated(pft_vcmaxhd)) call w1('bgc_init:pft%vcmaxhd', pft_vcmaxhd)
+    if (allocated(pft_jmaxhd)) call w1('bgc_init:pft%jmaxhd', pft_jmaxhd)
+    if (allocated(pft_tpuhd)) call w1('bgc_init:pft%tpuhd', pft_tpuhd)
+    if (allocated(pft_lmrhd)) call w1('bgc_init:pft%lmrhd', pft_lmrhd)
+    if (allocated(pft_lmrse)) call w1('bgc_init:pft%lmrse', pft_lmrse)
+    if (allocated(pft_qe)) call w1('bgc_init:pft%qe', pft_qe)
+    if (allocated(pft_theta_cj)) call w1('bgc_init:pft%theta_cj', pft_theta_cj)
+    if (allocated(pft_bbbopt)) call w1('bgc_init:pft%bbbopt', pft_bbbopt)
+    if (allocated(pft_mbbopt)) call w1('bgc_init:pft%mbbopt', pft_mbbopt)
+    if (allocated(pft_nstor)) call w1('bgc_init:pft%nstor', pft_nstor)
+    if (allocated(pft_br_xr)) call w1('bgc_init:pft%br_xr', pft_br_xr)
+    if (allocated(pft_vcmax_np1)) call w1('bgc_init:pft%vcmax_np1', pft_vcmax_np1)
+    if (allocated(pft_vcmax_np2)) call w1('bgc_init:pft%vcmax_np2', pft_vcmax_np2)
+    if (allocated(pft_vcmax_np3)) call w1('bgc_init:pft%vcmax_np3', pft_vcmax_np3)
+    if (allocated(pft_vcmax_np4)) call w1('bgc_init:pft%vcmax_np4', pft_vcmax_np4)
+    if (allocated(pft_gcbc_p)) call w1('bgc_init:pft%gcbc_p', pft_gcbc_p)
+    if (allocated(pft_gcbc_q)) call w1('bgc_init:pft%gcbc_q', pft_gcbc_q)
+    if (allocated(pft_gcbr_p)) call w1('bgc_init:pft%gcbr_p', pft_gcbr_p)
+    if (allocated(pft_gcbr_q)) call w1('bgc_init:pft%gcbr_q', pft_gcbr_q)
+    if (allocated(pft_bendresist)) call w1('bgc_init:pft%bendresist', pft_bendresist)
+    if (allocated(pft_vegshape)) call w1('bgc_init:pft%vegshape', pft_vegshape)
+    if (allocated(pft_stocking)) call w1('bgc_init:pft%stocking', pft_stocking)
+    if (allocated(pft_taper)) call w1('bgc_init:pft%taper', pft_taper)
+    if (allocated(pft_climatezone)) call w1('bgc_init:pft%climatezone', pft_climatezone)
+    if (allocated(pft_nonvascular)) call w1('bgc_init:pft%nonvascular', pft_nonvascular)
+    if (allocated(pft_needleleaf)) call w1('bgc_init:pft%needleleaf', pft_needleleaf)
+    if (allocated(pft_graminoid)) call w1('bgc_init:pft%graminoid', pft_graminoid)
+    if (allocated(pft_temp_iscft)) call w1('bgc_init:pft%temp_iscft', pft_temp_iscft)
+    if (allocated(pft_nfixer)) call w1('bgc_init:pft%nfixer', pft_nfixer)
   end subroutine bgc_diag_params
 
   !-----------------------------------------------------------------------
