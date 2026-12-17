@@ -10,6 +10,7 @@ module EcosystemDynMod
   use elm_varctl          , only : use_c13, use_c14, use_fates, use_dynroot, iac_present, use_fan
   use decompMod           , only : bounds_type
   use perf_mod            , only : t_startf, t_stopf
+  use ElmBgcDiagMod       , only : bgc_diag_snap
   use spmdMod             , only : masterproc
   use elm_varctl          , only : use_century_decomp
   use elm_varctl          , only : ero_ccycle 
@@ -344,6 +345,8 @@ contains
     ! zero the C and N fluxes
     ! --------------------------------------------------
 
+    call bgc_diag_snap('bgc_s0', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .true.)  ! kELM replay boundary
+
     call t_startf('CNZero')
 
     if(.not.use_fates) then
@@ -437,6 +440,7 @@ contains
     call PhosphorusDeposition(bounds,  atm2lnd_vars )
     call t_stopf('PhosphorusDeposition')
 
+    call bgc_diag_snap('bgc_s1', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
     !-------------------------------------------------------------------------------------------------
     ! plfotran: 'decomp_rate_constants' must be calculated before entering "clm_interface"
     if (use_century_decomp) then
@@ -473,6 +477,7 @@ contains
                dt, year )
        call t_stopf('CNAllocation - phase-1')
     end if
+    call bgc_diag_snap('bgc_s2', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
 
 
   end subroutine EcosystemDynNoLeaching1
@@ -580,6 +585,7 @@ contains
              crop_vars, atm2lnd_vars,                 &
              dt )
     call t_stopf('SoilLittDecompAlloc2')
+    call bgc_diag_snap('bgc_s3', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
 
     !----------------------------------------------------------------
 
@@ -712,10 +718,12 @@ contains
 
    call t_stopf('CNUpdate1')
 
+   call bgc_diag_snap('bgc_s4', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
    call t_startf('SoilLittVertTransp')
    call SoilLittVertTransp( num_soilc, filter_soilc, &
             canopystate_vars, cnstate_vars )
        call t_stopf('SoilLittVertTransp')
+   call bgc_diag_snap('bgc_s5', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
    if(.not.use_fates)then
        call t_startf('CNGapMortality')
        call GapMortality( num_soilc, filter_soilc, num_soilp, filter_soilp,&
@@ -797,6 +805,7 @@ contains
 
        call CropHarvestPools(num_soilc, filter_soilc, dt)
 
+       call bgc_diag_snap('bgc_s6', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
        call FireArea(bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, &
             atm2lnd_vars, energyflux_vars, soilhydrology_vars, &
             cnstate_vars )
@@ -875,6 +884,7 @@ contains
 
 
 
+  call bgc_diag_snap('bgc_s7', bounds, num_soilc, filter_soilc, num_soilp, filter_soilp, .false.)  ! kELM replay boundary
 end subroutine EcosystemDynNoLeaching2
 
 

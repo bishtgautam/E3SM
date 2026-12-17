@@ -76,6 +76,7 @@ module elm_driver
   use EcosystemDynMod      , only : EcosystemDynNoLeaching1, EcosystemDynNoLeaching2
 
   use EcosystemDynMod      , only : EcosystemDynLeaching
+  use ElmBgcDiagMod        , only : bgc_diag_snap
   use VegStructUpdateMod   , only : VegStructUpdate
   use AnnualUpdateMod      , only : AnnualUpdate
   use EcosystemBalanceCheckMod      , only : BeginColCBalance, BeginColNBalance, ColCBalanceCheck, ColNBalanceCheck
@@ -1275,6 +1276,8 @@ contains
                     filter(nc)%num_soilp, filter(nc)%soilp, &
                     cnstate_vars)
              end if
+             if (use_cn) call bgc_diag_snap('bgc_s8', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+                  filter(nc)%num_soilp, filter(nc)%soilp, .false.)  ! kELM replay boundary
              
              if (use_fates_sp) then
                call SatellitePhenology(bounds_clump,               &
@@ -1336,6 +1339,8 @@ contains
                atm2lnd_vars, lakestate_vars, canopystate_vars, soilstate_vars, soilhydrology_vars, &
                energyflux_vars, ch4_vars, lnd2atm_vars, alm_fates)
           call t_stopf('ch4')
+          if (use_cn) call bgc_diag_snap('bgc_s9', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+               filter(nc)%num_soilp, filter(nc)%soilp, .false.)  ! kELM replay boundary
        end if
 
        ! Dry Deposition of chemical tracers (Wesely (1998) parameterizaion)
@@ -1409,11 +1414,15 @@ contains
 
        if (use_cn .or. use_fates) then
           if (.not. is_active_betr_bgc)then
+            if (use_cn) call bgc_diag_snap('bgc_s10', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+                 filter(nc)%num_soilp, filter(nc)%soilp, .true.)  ! kELM replay boundary
             call EcosystemDynLeaching(bounds_clump,                &
                filter(nc)%num_soilc, filter(nc)%soilc,             &
                filter(nc)%num_soilp, filter(nc)%soilp,             &
                filter(nc)%num_pcropp, filter(nc)%pcropp, doalb,    &
                cnstate_vars,  frictionvel_vars, canopystate_vars )
+            if (use_cn) call bgc_diag_snap('bgc_s11', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+                 filter(nc)%num_soilp, filter(nc)%soilp, .false.)  ! kELM replay boundary
          end if
        end if
 
@@ -1443,6 +1452,8 @@ contains
            call VegStructUpdate(filter(nc)%num_soilp, filter(nc)%soilp,   &
                 frictionvel_vars, cnstate_vars, &
                 canopystate_vars, crop_vars)
+           if (use_cn) call bgc_diag_snap('bgc_s12', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+                filter(nc)%num_soilp, filter(nc)%soilp, .false.)  ! kELM replay boundary
        end if
 
 
@@ -1489,6 +1500,8 @@ contains
                col_ps, col_pf)
 
           call GridCBalanceCheck(bounds_clump, col_cs, col_cf, grc_cs, grc_cf)
+          if (use_cn) call bgc_diag_snap('bgc_s13', bounds_clump, filter(nc)%num_soilc, filter(nc)%soilc, &
+               filter(nc)%num_soilp, filter(nc)%soilp, .false.)  ! kELM replay boundary
 
           call t_stopf('cnbalchk')
        end if
