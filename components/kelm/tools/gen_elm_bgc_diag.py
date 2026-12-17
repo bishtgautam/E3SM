@@ -90,6 +90,16 @@ EXTRA_INIT = [
     ('bgc_init:spinup_state', 'real(spinup_state, r8)', ('elm_varctl', 'spinup_state')),
     ('bgc_init:nyears_ad_carbon_only', 'real(nyears_ad_carbon_only, r8)', ('elm_varctl', 'nyears_ad_carbon_only')),
     ('bgc_init:spinup_mortality_factor', 'spinup_mortality_factor', ('elm_varctl', 'spinup_mortality_factor')),
+    ('bgc_init:anoxia', 'merge(1._r8, 0._r8, anoxia)', ('elm_varctl', 'anoxia')),
+    ('bgc_init:anoxia_wtsat', 'merge(1._r8, 0._r8, anoxia_wtsat)', ('SharedParamsMod', 'anoxia_wtsat')),
+    ('bgc_init:nlevdecomp', 'real(nlevdecomp, r8)', ('elm_varpar', 'nlevdecomp')),
+    ('bgc_init:nlevdecomp_full', 'real(nlevdecomp_full, r8)', ('elm_varpar', 'nlevdecomp_full')),
+    ('bgc_init:ndecomp_pools', 'real(ndecomp_pools, r8)', ('elm_varpar', 'ndecomp_pools')),
+    ('bgc_init:ndecomp_cascade_transitions', 'real(ndecomp_cascade_transitions, r8)', ('elm_varpar', 'ndecomp_cascade_transitions')),
+    ('bgc_init:i_cwd', 'real(i_cwd, r8)', ('elm_varpar', 'i_cwd')),
+    ('bgc_init:zsoi', '@zsoi', ('elm_varcon', 'zsoi')),
+    ('bgc_init:zisoi', '@zisoi', ('elm_varcon', 'zisoi')),
+    ('bgc_init:dzsoi_decomp', '@dzsoi_decomp', ('elm_varcon', 'dzsoi_decomp')),
 ]
 
 PDECL = re.compile(r'^\s*(real\s*\(\s*r8\s*\)|integer)\s*(,[^:]*)?::(.*)$', re.I)
@@ -220,7 +230,10 @@ def generate():
 
     for label, expr, (mod, name) in EXTRA_INIT:
         uses.setdefault(mod, []).append(name)
-        calls_par.append("    call diag_snapshot_scalar('%s', %s)" % (label, expr))
+        if expr.startswith('@'):   # an allocatable array, written whole
+            calls_par.append("    if (allocated(%s)) call w1('%s', %s)" % (expr[1:], label, expr[1:]))
+        else:
+            calls_par.append("    call diag_snapshot_scalar('%s', %s)" % (label, expr))
 
     use_lines = []
     mods = ['VegetationDataType', 'ColumnDataType', 'elm_instMod'] + [p[4] for p in PARAMS]

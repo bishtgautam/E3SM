@@ -5,7 +5,7 @@ module ElmBgcDiagMod
   ! real(r8) pointer member of ELM's BGC types (1453 members) and, when
   ! with_biophys is true, of the biophysical types BGC reads (438 members),
   ! restricted to the soil filters. On its first call it also writes the BGC
-  ! parameters once, as 'bgc_init:' records (262 members, whole arrays).
+  ! parameters once, as 'bgc_init:' records (272 members, whole arrays).
   ! Silent unless ELM_DIAG is set.
   ! Longest label: 53 of 64 characters.
   !
@@ -31,9 +31,11 @@ module ElmBgcDiagMod
   use NitrifDenitrifMod   , only : NitrifDenitrifParamsInst
   use SoilLittVertTranspMod, only : SoilLittVertTranspParamsInst
   use CH4Mod              , only : CH4ParamsInst
-  use SharedParamsMod     , only : ParamsShareInst
+  use SharedParamsMod     , only : ParamsShareInst, anoxia_wtsat
   use MaintenanceRespMod  , only : br_mr_Inst
-  use elm_varctl          , only : nyears_ad_carbon_only, spinup_mortality_factor, spinup_state
+  use elm_varctl          , only : anoxia, nyears_ad_carbon_only, spinup_mortality_factor, spinup_state
+  use elm_varpar          , only : i_cwd, ndecomp_cascade_transitions, ndecomp_pools, nlevdecomp, nlevdecomp_full
+  use elm_varcon          , only : dzsoi_decomp, zisoi, zsoi
   implicit none
   private
 
@@ -2259,6 +2261,16 @@ contains
     call diag_snapshot_scalar('bgc_init:spinup_state', real(spinup_state, r8))
     call diag_snapshot_scalar('bgc_init:nyears_ad_carbon_only', real(nyears_ad_carbon_only, r8))
     call diag_snapshot_scalar('bgc_init:spinup_mortality_factor', spinup_mortality_factor)
+    call diag_snapshot_scalar('bgc_init:anoxia', merge(1._r8, 0._r8, anoxia))
+    call diag_snapshot_scalar('bgc_init:anoxia_wtsat', merge(1._r8, 0._r8, anoxia_wtsat))
+    call diag_snapshot_scalar('bgc_init:nlevdecomp', real(nlevdecomp, r8))
+    call diag_snapshot_scalar('bgc_init:nlevdecomp_full', real(nlevdecomp_full, r8))
+    call diag_snapshot_scalar('bgc_init:ndecomp_pools', real(ndecomp_pools, r8))
+    call diag_snapshot_scalar('bgc_init:ndecomp_cascade_transitions', real(ndecomp_cascade_transitions, r8))
+    call diag_snapshot_scalar('bgc_init:i_cwd', real(i_cwd, r8))
+    if (allocated(zsoi)) call w1('bgc_init:zsoi', zsoi)
+    if (allocated(zisoi)) call w1('bgc_init:zisoi', zisoi)
+    if (allocated(dzsoi_decomp)) call w1('bgc_init:dzsoi_decomp', dzsoi_decomp)
   end subroutine bgc_diag_params
 
   !-----------------------------------------------------------------------
