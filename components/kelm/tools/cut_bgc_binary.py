@@ -6,7 +6,7 @@ A BGC window is ~190 MB a simulated day: every member of every BGC type at
 keeps the records whose label is ``<tag>:<member>`` with ``tag`` in TAGS and
 ``member`` in MEMBERS, plus every ``bgc_init:`` record whose member is in
 MEMBERS, at the timesteps in [first_ts, last_ts]. The clock and topology
-members (year, ..., itype, patch_column, soilp, soilc) are always kept.
+members (year, ..., itype, patch_column, wtcol, nlevbed, soilp, soilc) are always kept.
 
 Usage:
     cut_bgc_binary.py <in.bin> <out.bin> <first_ts> <last_ts> <tags> <members>
@@ -19,7 +19,7 @@ import sys
 
 MAGIC = b"ELMDIAG1"
 ALWAYS = {"year", "mon", "day", "tod", "dt", "dayspyr", "nstep",
-          "itype", "patch_column", "wtcol", "soilp", "soilc"}
+          "itype", "patch_column", "wtcol", "nlevbed", "soilp", "soilc"}
 
 
 def wanted(member, members):
