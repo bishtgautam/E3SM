@@ -331,6 +331,8 @@ CONTAINS
     type(seq_infodata_type), pointer :: infodata
     real(r8) :: nextsw_cday      ! calendar day of the NEXT radiation step
     real(r8) :: declinp1         ! solar declination for that step, radians
+    real(r8) :: calday           ! calendar day of the model clock during the step
+    real(r8) :: declin           ! solar declination for it, radians (ELM's declin)
     real(r8) :: eccen, obliqr, lambm0, mvelpp, eccf
     type(ESMF_TimeInterval) :: kelm_step
     type(ESMF_Time) :: hist_time
@@ -435,9 +437,22 @@ CONTAINS
           call shr_sys_flush(logunit_lnd)
        end if
 
+       ! ELM's declin (lnd_comp_mct: shr_orb_decl(get_curr_calday())): the
+       ! declination at the clock as it reads during the step -- the step's
+       ! END, like ELM's (see hist_time above). UpdateDaylength turns it into
+       ! grc_pp%dayl, which photosynthesis' dayl_factor reads. declinp1 is
+       ! the atmosphere's next radiation step: equal to declin under DATM
+       ! except on the nstep-0 pass, but hours ahead under an atmosphere
+       ! that runs radiation less often. Checked on brazil (2026-12-18):
+       ! day length from this declin equals ELM's recorded grc_pp%dayl bit
+       ! for bit at nstep 0..6; declinp1's misses at nstep 0.
+       call ESMF_TimeGet(kelm_clock_time, dayOfYear_r8=calday, rc=rc)
+       call chkrc(rc, 'lnd::lnd_run_mct: ESMF_TimeGet calday')
+       call shr_orb_decl(calday, eccen, mvelpp, lambm0, obliqr, declin, eccf)
+
        call kelm_t_start('kelm_run')
        call kelm_run(logunit_lnd, coupling_dt_in_sec, month, day, &
-                      nextsw_cday, declinp1, doalb=doalb_step, &
+                      nextsw_cday, declinp1, declin, doalb=doalb_step, &
                       hist_year=hist_year, hist_month=hist_month, &
                       hist_day=hist_day, hist_tod=hist_tod, &
                       repeat_pass=(npass > 0))

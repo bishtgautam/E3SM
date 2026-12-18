@@ -964,7 +964,7 @@ contains
 
   !-----------------------------------------------------------------------
   subroutine kelm_run(logunit, coupling_dt_in_sec, month, day, &
-                       nextsw_cday, declinp1, doalb, &
+                       nextsw_cday, declinp1, declin, doalb, &
                        hist_year, hist_month, hist_day, hist_tod, &
                        repeat_pass)
     !
@@ -980,6 +980,7 @@ contains
     integer, intent(in) :: coupling_dt_in_sec
     real(r8), intent(in) :: nextsw_cday   ! calendar day of the next radiation step
     real(r8), intent(in) :: declinp1      ! solar declination for it, radians
+    real(r8), intent(in) :: declin        ! solar declination of this step (ELM's declin), radians
     integer, intent(in) :: month, day
     logical, intent(in), optional :: doalb  ! .false. on ELM's nstep-0 pass
     ! History month-end trigger needs the per-substep END time, which is a
@@ -1188,6 +1189,9 @@ contains
        end if
        step_in%dtime             = real(coupling_dt_in_sec, r8)
        step_in%declinp1          = declinp1
+       ! Day length (photosynthesis dayl_factor) is ELM's grc_pp%dayl, from
+       ! UpdateDaylength(declin): this step's declination, not declinp1.
+       step_in%declin            = declin
        step_in%co2_ppmv          = kelm_co2_ppmv
        step_in%nstep             = nstep
        step_in%month             = month
