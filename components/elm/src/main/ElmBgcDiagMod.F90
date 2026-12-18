@@ -5,7 +5,7 @@ module ElmBgcDiagMod
   ! real(r8) pointer member of ELM's BGC types (1453 members) and, when
   ! with_biophys is true, of the biophysical types BGC reads (438 members),
   ! restricted to the soil filters. On its first call it also writes the BGC
-  ! parameters once, as 'bgc_init:' records (452 members, whole arrays).
+  ! parameters once, as 'bgc_init:' records (453 members, whole arrays).
   ! Silent unless ELM_DIAG is set.
   ! Longest label: 53 of 64 characters.
   !
@@ -13,6 +13,10 @@ module ElmBgcDiagMod
   use decompMod           , only : bounds_type
   use VegetationType      , only : veg_pp
   use ColumnType          , only : col_pp
+  use GridcellType        , only : grc_pp
+  use TopounitDataType    , only : top_af, top_as
+  use elm_instMod         , only : energyflux_vars, soilhydrology_vars
+  use FireMod             , only : fire_hdm => forc_hdm  ! FireArea's (no CPL_BYPASS); forc_lnfm is private
   use elm_time_manager    , only : get_curr_date, get_step_size, get_days_per_year, get_nstep
   use ElmDiagnostics      , only : diag_enabled, diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_scalar, &
                                    diag_snapshot_int_1d
@@ -212,6 +216,7 @@ module ElmBgcDiagMod
   use elm_varpar          , only : i_cwd, maxpatch_pft, ndecomp_cascade_transitions, ndecomp_pools, nlevdecomp, nlevdecomp_full
   use elm_varcon          , only : dzsoi_decomp, zisoi, zsoi
   use VerticalProfileMod  , only : exponential_rooting_profile, pftspecific_rootingprofile, rootprof_exp, surfprof_exp
+  use soilorder_varcon    , only : r_mort_soilorder
   implicit none
   private
 
@@ -274,6 +279,56 @@ contains
       if (nsc > 0) call diag_snapshot_int_1d(trim(tag)//':nlevbed', col_pp%nlevbed(sc(1:nsc)), nsc)
       call diag_snapshot_int_1d(trim(tag)//':patch_column', pc, nsp)
       if (nsp > 0) call diag_snapshot_1d(trim(tag)//':wtcol', veg_pp%wtcol(sp(1:nsp)), nsp)
+    end block
+
+    ! Phenology's gridcell and topounit inputs, gathered per soil patch.
+    block
+      real(r8) :: a(max(nsp,1)), b(max(nsp,1)), q(max(nsp,1))
+      integer :: i
+      do i = 1, nsp
+         a(i) = grc_pp%dayl(veg_pp%gridcell(sp(i)))
+         b(i) = grc_pp%prev_dayl(veg_pp%gridcell(sp(i)))
+         q(i) = top_af%prec10d(veg_pp%topounit(sp(i)))
+      end do
+      call diag_snapshot_1d(trim(tag)//':grc_pp%dayl', a, nsp)
+      call diag_snapshot_1d(trim(tag)//':grc_pp%prev_dayl', b, nsp)
+      call diag_snapshot_1d(trim(tag)//':top_af%prec10d', q, nsp)
+    end block
+
+    ! FireArea's gridcell, topounit and biophysical inputs, gathered per soil
+    ! patch (fsat per soil column).
+    block
+      real(r8) :: v(max(nsp,1)), w(max(nsc,1))
+      integer :: i, g, t
+      character(len=24), parameter :: nm(11) = [character(len=24) :: &
+           'top_as%tbot', 'top_as%rhbot', 'top_as%windbot', 'top_af%rain', 'top_af%snow', &
+           'top_af%prec60d', 'fire%forc_hdm', 'grc_pp%lat', &
+           'grc_pp%latdeg', 'col_pp%wttopounit', 'energyflux%btran2']
+      integer :: k
+      do k = 1, size(nm)
+         do i = 1, nsp
+            g = veg_pp%gridcell(sp(i))
+            t = veg_pp%topounit(sp(i))
+            select case (k)
+            case (1);  v(i) = top_as%tbot(t)
+            case (2);  v(i) = top_as%rhbot(t)
+            case (3);  v(i) = top_as%windbot(t)
+            case (4);  v(i) = top_af%rain(t)
+            case (5);  v(i) = top_af%snow(t)
+            case (6);  v(i) = top_af%prec60d(t)
+            case (7);  v(i) = fire_hdm(g)
+            case (8);  v(i) = grc_pp%lat(g)
+            case (9);  v(i) = grc_pp%latdeg(g)
+            case (10); v(i) = col_pp%wttopounit(veg_pp%column(sp(i)))
+            case (11); v(i) = energyflux_vars%btran2_patch(sp(i))
+            end select
+         end do
+         call diag_snapshot_1d(trim(tag)//':'//trim(nm(k)), v, nsp)
+      end do
+      do i = 1, nsc
+         w(i) = soilhydrology_vars%fsat_col(sc(i))
+      end do
+      call diag_snapshot_1d(trim(tag)//':soilhydrology%fsat_col', w, nsc)
     end block
 
     call snap1(trim(tag)//':veg_cs%leafc', veg_cs%leafc)
@@ -2453,6 +2508,7 @@ contains
     call diag_snapshot_scalar('bgc_init:maxpatch_pft', real(maxpatch_pft, r8))
     if (allocated(zisoi)) call w1('bgc_init:zisoi', zisoi)
     if (allocated(dzsoi_decomp)) call w1('bgc_init:dzsoi_decomp', dzsoi_decomp)
+    if (associated(r_mort_soilorder)) call w1('bgc_init:r_mort_soilorder', r_mort_soilorder)
     if (allocated(pft_dleaf)) call w1('bgc_init:pft%dleaf', pft_dleaf)
     if (allocated(pft_c3psn)) call w1('bgc_init:pft%c3psn', pft_c3psn)
     if (allocated(pft_xl)) call w1('bgc_init:pft%xl', pft_xl)
