@@ -275,6 +275,10 @@ module kelmMod
   logical, private :: photosyn_statics_pushed = .false.
   logical, private :: monthly_phen_pushed = .false.
   logical, private :: kernels_pushed = .false.   ! kelm_kernels_push, once
+  ! ELM's DaylengthMod first_step: UpdateDaylength skips the first call after
+  ! initialization (InitDaylength set dayl and prev_dayl). True until the
+  ! first kELMRunStep of this run, startup or continue.
+  logical, private :: bgc_daylength_first = .true.
   ! History's activation is deferred to kelm_run (see the comment at its
   ! call site there): it needs col_npfts/col_pfti/wtcol, which
   ! kelm_soil_kernel_init pushes on the first step, not kelm_init.
@@ -1205,6 +1209,19 @@ contains
        step_in%subgrid_built     = merge(1, 0, subgrid_built)
        step_in%lake_built        = merge(1, 0, lake_built)
        step_in%urban_built       = merge(1, 0, urban_built)
+       ! BGC clock: ELM's get_curr_date during the step, i.e. its END (the
+       ! date history stamps it with). The calendar is NO_LEAP (checked at
+       ! init in BGC mode), so get_days_per_year is 365.
+       step_in%dayspyr           = 365.0_r8
+       if (present(hist_year) .and. present(hist_month) .and. &
+           present(hist_day) .and. present(hist_tod)) then
+          step_in%cal_year       = hist_year
+          step_in%cal_month      = hist_month
+          step_in%cal_day        = hist_day
+          step_in%cal_tod        = hist_tod
+       end if
+       step_in%bgc_first_step    = merge(1, 0, bgc_daylength_first)
+       bgc_daylength_first       = .false.
        call kELMRunStep(kelm_state, step_in, ierr_rs)
        if (ierr_rs /= KELM_SUCCESS) then
           kfail = kELMRunStepFailedKernel(kelm_state)

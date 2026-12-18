@@ -107,7 +107,7 @@ module kelmKernelMod
 
   ! Driver order. This is the order the kernels run in, and the order they
   ! should be activated in. It is ELM's driver order, not alphabetical.
-  integer, parameter, public :: NKERNEL = 24
+  integer, parameter, public :: NKERNEL = 26
 
   !--------------------------------------------------------------------------
   ! ELM'S DRIVER ORDER, TAKEN FROM elm_driver.F90 RATHER THAN REASONED OUT.
@@ -186,6 +186,12 @@ module kelmKernelMod
   ! DustEmission and DustDryDep: ELM runs them after LakeFluxes, before
   ! LakeTemperature (elm_driver.F90). Diagnostic: no water or energy moves.
   integer, parameter, public :: K_DUST        = 24
+  ! BGC mode (B7b): the CN biogeochemistry, elm_driver's EcosystemDynNoLeaching1/2,
+  ! AnnualUpdate, EcosystemDynLeaching, VegStructUpdate and the C/N/P balance,
+  ! with the CN-only biophysics around them. No-op unless kELMAllocateBgc ran.
+  integer, parameter, public :: K_BGC         = 25
+  ! The methane model (ELM ch4Mod :: CH4), after AnnualUpdate. Needs bgc.
+  integer, parameter, public :: K_CH4         = 26
 
   character(len=16), parameter, public :: kernel_name(NKERNEL) = [ &
        'canhydro        ', 'cansunshade     ', 'surfrad         ', &
@@ -196,7 +202,7 @@ module kelmKernelMod
        'lakehydro       ', 'hydrodrain      ', &
        'snowwater       ', 'snowlayers      ', 'watertable      ', &
        'snowage         ', 'begwaterbal     ', 'balancecheck    ', &
-       'dust            ' ]
+       'dust            ', 'bgc             ', 'ch4             ' ]
 
   !--------------------------------------------------------------------------
   ! Per-kernel water budget.
@@ -543,6 +549,11 @@ contains
     case (K_DUST)
        ! Reads the flux kernels' fv, u10 and ram1, the soil state and the
        ! clay statics kelm_dust_init pushes. Runs with whatever is active.
+       why = ' '
+
+    case (K_BGC, K_CH4)
+       ! BGC mode only: the library skips both unless kELMAllocateBgc ran,
+       ! so SP runs may list them. ch4 without bgc is refused by the library.
        why = ' '
 
     case default
