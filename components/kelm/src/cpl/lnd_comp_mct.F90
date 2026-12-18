@@ -26,7 +26,7 @@ module lnd_comp_mct
   use shr_file_mod    , only : shr_file_freeunit
   use kelmSpmdMod    , only : masterproc, mpicom_lnd, iam, npes, LNDID, kelmSpmdInit
   use kelmMod        , only : kelm_read_namelist, kelm_init, kelm_run, kelm_final
-  use kelmMod        , only : kelm_restart_set_start, kelm_restart_write
+  use kelmMod        , only : kelm_restart_set_start, kelm_restart_write, kelm_set_init_declin
   use shr_orb_mod     , only : shr_orb_decl, SHR_ORB_UNDEF_REAL
   use kelmMod        , only : num_cells_owned, num_cells_global, natural_id_cells_owned
   use kelmMod        , only : kelm_caseid, kelm_timer_level, kelm_perf_ncells
@@ -62,6 +62,7 @@ module lnd_comp_mct
   ! ran exactly once per call, leaving it a physics pass behind.
   type(ESMF_Time), private :: kelm_clock_time
   logical, private :: kelm_clock_started = .false.
+  logical, private :: kelm_init_declin_set = .false.   ! kelm_set_init_declin called
   integer, private :: kelm_nstep = 0
   ! True for a continue/branch run (ELM's nsrest /= startup): the clock starts
   ! at the coupler's current time and there is no duplicate nstep-0 pass --
@@ -350,6 +351,8 @@ CONTAINS
     real(r8) :: nextsw_cday      ! calendar day of the NEXT radiation step
     real(r8) :: declinp1         ! solar declination for that step, radians
     real(r8) :: calday           ! calendar day of the model clock during the step
+    real(r8) :: declinm1_init    ! declination one step before initialization
+    type(ESMF_Time) :: t_init    ! the clock as initialization reads it
     real(r8) :: declin           ! solar declination for it, radians (ELM's declin)
     real(r8) :: eccen, obliqr, lambm0, mvelpp, eccf
     type(ESMF_TimeInterval) :: kelm_step
@@ -400,6 +403,23 @@ CONTAINS
     end if
     call ESMF_ClockGet(EClock, timeStep=kelm_step, rc=rc)
     call chkrc(rc, 'lnd::lnd_run_mct: ESMF_ClockGet timeStep')
+
+    ! ELM's init_orbd (elm_initialize, for InitDaylength): the declination at
+    ! the clock as initialization reads it -- the start time, or on a
+    ! continue the restart time, one step before the first step's end -- and
+    ! one step before that.
+    if (.not. kelm_init_declin_set) then
+       t_init = kelm_clock_time
+       if (kelm_from_restart) t_init = kelm_clock_time - kelm_step
+       call ESMF_TimeGet(t_init, dayOfYear_r8=calday, rc=rc)
+       call chkrc(rc, 'lnd::lnd_run_mct: ESMF_TimeGet init calday')
+       call shr_orb_decl(calday, eccen, mvelpp, lambm0, obliqr, declin, eccf)
+       call ESMF_TimeGet(t_init - kelm_step, dayOfYear_r8=calday, rc=rc)
+       call chkrc(rc, 'lnd::lnd_run_mct: ESMF_TimeGet init calday-1')
+       call shr_orb_decl(calday, eccen, mvelpp, lambm0, obliqr, declinm1_init, eccf)
+       call kelm_set_init_declin(declin, declinm1_init)
+       kelm_init_declin_set = .true.
+    end if
 
     npass = 0
     dosend = .false.

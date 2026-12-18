@@ -26,7 +26,7 @@ module kelmBgcParamsMod
   use kelmIO         , only : io_type, pio_subsystem
   use kelmSpmdMod    , only : masterproc
   use kelmSoilPropMod, only : nlevgrnd, zsoi, dzsoi, zisoi
-  use kelm_mod       , only : kELMType, kELMSetBgcParam, kELMFinishBgcParams, KELM_SUCCESS
+  use kelm_mod       , only : kELMType, kELMSetBgcParam, kELMFinishBgcParams, KELM_SUCCESS, kELMSetPhotoUseCN
   use iso_c_binding  , only : c_int, c_double
 
   implicit none
@@ -58,6 +58,14 @@ module kelmBgcParamsMod
   end type kelm_bgc_settings_t
 
   public :: kelm_bgc_params_push
+
+  ! ELM: DecompCascadeCNMod readDecompCNParams -- the respired fractions of
+  ! the six litter/SOM transitions (rf_l1s1 .. rf_s3s4) and the CWD
+  ! cellulose/lignin split. They are not kernel parameters: ELM spreads them
+  ! into cnstate rf_/pathfrac_decomp_cascade_col at init
+  ! (init_decompcascade_cn), which kelmBgcInitMod does from these.
+  real(r8), public :: dcn_rf(6) = 0._r8
+  real(r8), public :: dcn_cwd_fcel = 0._r8, dcn_cwd_flig = 0._r8
 
   ! ELM: pftvarcon expected_pftnames (the default PFT table, natural PFTs)
   integer, parameter :: n_expected = 17
@@ -123,6 +131,10 @@ contains
     ! ELM: MaintenanceRespMod readMaintenanceRespParams, SharedParamsMod
     call put1(elm, 'br_mr_Inst', getr(ncid, fparamfile, 'br_mr'))
     call put1(elm, 'share%Q10_mr', getr(ncid, fparamfile, 'q10_mr'))
+    ! ELM: PhotosynthesisMod :: Photosynthesis under use_cn -- no fnitr on
+    ! vcmax25top, lmr25top from leaf N with Q10_mr.
+    call kELMSetPhotoUseCN(elm, 1, getr(ncid, fparamfile, 'q10_mr'), status)
+    if (status /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMSetPhotoUseCN')
     call put1(elm, 'share%Q10_hr', getr(ncid, fparamfile, 'q10_hr'))
     call put1(elm, 'share%froz_q10', getr(ncid, fparamfile, 'froz_q10'))
     call put1(elm, 'share%decomp_depth_efolding', getr(ncid, fparamfile, 'decomp_depth_efolding'))
@@ -137,6 +149,14 @@ contains
     kl(6) = getr(ncid, fparamfile, 'k_s3')
     kl(7) = getr(ncid, fparamfile, 'k_s4')
     kl(8) = getr(ncid, fparamfile, 'k_frag')
+    dcn_rf(1) = getr(ncid, fparamfile, 'rf_l1s1')
+    dcn_rf(2) = getr(ncid, fparamfile, 'rf_l2s2')
+    dcn_rf(3) = getr(ncid, fparamfile, 'rf_l3s3')
+    dcn_rf(4) = getr(ncid, fparamfile, 'rf_s1s2')
+    dcn_rf(5) = getr(ncid, fparamfile, 'rf_s2s3')
+    dcn_rf(6) = getr(ncid, fparamfile, 'rf_s3s4')
+    dcn_cwd_fcel = getr(ncid, fparamfile, 'cwd_fcel')
+    dcn_cwd_flig = getr(ncid, fparamfile, 'cwd_flig')
     call put1(elm, 'dcn%k_l1_cn', kl(1))
     call put1(elm, 'dcn%k_l2_cn', kl(2))
     call put1(elm, 'dcn%k_l3_cn', kl(3))

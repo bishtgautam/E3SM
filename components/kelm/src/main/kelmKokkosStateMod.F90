@@ -71,6 +71,7 @@ module kelmKokkosStateMod
   use kelmPftconMod  , only : z0mr, displar, dleaf, woody, npft_param, pftcon_read, &
                                pft_smpsc => smpsc, pft_smpso => smpso, &
                                pft_tc_stress => tc_stress, &
+                               pft_rsub_top_globalmax => rsub_top_globalmax, &
                                pft_rhol => rhol, pft_rhos => rhos, &
                                pft_taul => taul, pft_taus => taus, pft_xl => xl
   use kelmForcingMod , only : forc_z, forc_u, forc_v, forc_ptem, forc_shum, forc_pbot, &
@@ -153,6 +154,7 @@ module kelmKokkosStateMod
                                kELMSetRssunIter  , kELMSetRsshaIter   , &
                                kELMSetNrad       , kELMSetTlaiZ, &
                                kELMSetFsunZ      , kELMSetFabdSunZ, &
+                               kELMSetVcmaxcintSun, kELMSetVcmaxcintSha, kELMSetRsubTopGlobalmax, &
                                kELMSetFabiSunZ   , kELMSetFabdShaZ, &
                                kELMSetFabiShaZ
 
@@ -1061,6 +1063,8 @@ contains
 
     call kELMSetRootStressTcStress(elm, pft_tc_stress, ierr)
     call check(ierr, subname, 'TcStress')
+    call kELMSetRsubTopGlobalmax(elm, pft_rsub_top_globalmax, ierr)
+    call check(ierr, subname, 'RsubTopGlobalmax')
 
     ! SurfaceAlbedo statics: soil colour, and the leaf/stem optics resolved per
     ! patch from the PFT so the device carries no PFT-indexed table.
@@ -1874,7 +1878,7 @@ contains
 
 
   !-----------------------------------------------------------------------
-  subroutine kelm_kokkos_push_finidat(elm, logunit)
+  subroutine kelm_kokkos_push_finidat(elm, logunit, bgc)
     !
     ! !DESCRIPTION:
     ! Push ELM restart state into kELM, overwriting the cold start.
@@ -1901,12 +1905,13 @@ contains
          fi_h2osfc, fi_frac_h2osfc, fi_coszen, fi_wa, fi_zwt, &
          fi_albgrd, fi_albgri, fi_flx_absdv, fi_flx_absdn, &
          fi_flx_absiv, fi_flx_absin, fi_t_veg, fi_h2ocan, fi_fwet, &
-         fi_elai, fi_esai, fi_htop, fi_albd, fi_albi, &
+         fi_elai, fi_esai, fi_htop, fi_albd, fi_albi, fi_tlai_z, fi_fsun_z, fi_vcmaxcintsun, fi_vcmaxcintsha, &
          fi_mss_bcphi, fi_mss_bcpho, fi_mss_ocphi, fi_mss_ocpho, &
          fi_mss_dst1, fi_mss_dst2, fi_mss_dst3, fi_mss_dst4
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
+    logical, intent(in), optional :: bgc   ! BGC mode: the canopy layer from the restart
     integer :: ierr, nc, np, kc, kp, c, pp, j
     integer :: sz_sno(2), sz_soi(2), sz_rad_c(2), sz_rad_p(2), sz_abs(2)
     integer , allocatable :: ib(:), ib_p(:)
@@ -2087,6 +2092,35 @@ contains
        do j = 1, 2; p2(kp,j) = fi_albi(j, pp); end do; end do
     call kELMSetAlbi(elm, p2, sz_rad_p, ierr);              call check(ierr, subname, 'Albi')
 
+    ! BGC: the canopy layer from the restart (ELM restarts tlai_z, fsun_z).
+    ! The cold-start seeding takes them from SP phenology, which BGC does
+    ! not run, and left tlai_z = 0 and vcmaxcint = 0: laisun = laisha = 0
+    ! and lmr = 0 until the first albedo step, so leaf maintenance
+    ! respiration was 0.
+    ! SP keeps its seeding (its finidat probes were validated with it).
+    if (present(bgc)) then
+       if (bgc) then
+          do kp = 1, np; p1(kp) = fi_tlai_z(1, patch_of_kpatch(kp)); end do
+          call kELMSetTlaiZ(elm, p1, np, ierr);           call check(ierr, subname, 'TlaiZ')
+          do kp = 1, np
+             if (p1(kp) > 0.0_r8) then
+                ib_p(kp) = 1
+             else
+                ib_p(kp) = 0
+             end if
+          end do
+          call kELMSetNrad(elm, ib_p, np, ierr);          call check(ierr, subname, 'Nrad')
+          do kp = 1, np; p1(kp) = fi_fsun_z(1, patch_of_kpatch(kp)); end do
+          call kELMSetFsunZ(elm, p1, np, ierr);           call check(ierr, subname, 'FsunZ')
+          ! The canopy N scaling (SurfaceAlbedo's vcmaxcint): photosynthesis'
+          ! nscaler, so vcmax and lmr are 0 without it.
+          do kp = 1, np; p1(kp) = fi_vcmaxcintsun(patch_of_kpatch(kp)); end do
+          call kELMSetVcmaxcintSun(elm, p1, np, ierr);    call check(ierr, subname, 'VcmaxcintSun')
+          do kp = 1, np; p1(kp) = fi_vcmaxcintsha(patch_of_kpatch(kp)); end do
+          call kELMSetVcmaxcintSha(elm, p1, np, ierr);    call check(ierr, subname, 'VcmaxcintSha')
+       end if
+    end if
+
     ! ---- read back immediately, before anything else can touch it ----
     !
     ! The seeding reports success on every call and still did not land, so
@@ -2134,7 +2168,7 @@ contains
 
 
   !-----------------------------------------------------------------------
-  subroutine kelm_kokkos_reseed_finidat_snow(elm, logunit)
+  subroutine kelm_kokkos_reseed_finidat_snow(elm, logunit, bgc)
     !
     ! !DESCRIPTION:
     ! Re-push the snow half of the finidat state, once, after the first-step
@@ -2159,11 +2193,16 @@ contains
                                 fi_mss_bcphi, fi_mss_bcpho, &
                                 fi_mss_ocphi, fi_mss_ocpho, &
                                 fi_mss_dst1, fi_mss_dst2, &
-                                fi_mss_dst3, fi_mss_dst4
+                                fi_mss_dst3, fi_mss_dst4, &
+                                fi_wa, fi_zwt, fi_zwt_perched, fi_frost_table
+    use kelm_mod, only : kELMSetZwtPerched, kELMSetFrostTable
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
+    logical, intent(in), optional :: bgc   ! BGC mode: the water table too
     integer :: ierr, nc, kc, j, c, sz_sno(2)
+    real(r8), allocatable :: b1(:)
+    logical :: do_wt
     real(r8), allocatable :: bs(:,:)
     integer, parameter :: nlevsno = 5
     character(len=*), parameter :: subname = '(kelm_kokkos_reseed_finidat_snow) '
@@ -2214,9 +2253,30 @@ contains
        do j = 1, nlevsno; bs(kc,j) = fi_mss_dst4(j, c); end do; end do
     call kELMSetMssDst4(elm, bs, sz_sno, ierr); call check(ierr, subname, 'MssDst4')
 
+    ! The water table too: the soil kernel init sets ELM's SoilHydrologyType
+    ! InitCold values (wa 4000, zwt 5 + zi(nlevsoi), zwt_perched and
+    ! frost_table zi(nlevsoi)) on every natural column, which undid the
+    ! finidat's -- brazil r.0011: zwt 2.38 m became 8.76 m, and subsurface
+    ! drainage (and BGC leaching with it) fell by six orders of magnitude.
+    ! BGC only for now: SP finidat runs were validated without it.
+    do_wt = .false.
+    if (present(bgc)) do_wt = bgc
+    if (do_wt) then
+    allocate(b1(nc))
+    do kc = 1, nc; b1(kc) = fi_wa(col_of_kcol(kc)); end do
+    call kELMSetWa(elm, b1, nc, ierr);          call check(ierr, subname, 'Wa')
+    do kc = 1, nc; b1(kc) = fi_zwt(col_of_kcol(kc)); end do
+    call kELMSetZwt(elm, b1, nc, ierr);         call check(ierr, subname, 'Zwt')
+    do kc = 1, nc; b1(kc) = fi_zwt_perched(col_of_kcol(kc)); end do
+    call kELMSetZwtPerched(elm, b1, nc, ierr);  call check(ierr, subname, 'ZwtPerched')
+    do kc = 1, nc; b1(kc) = fi_frost_table(col_of_kcol(kc)); end do
+    call kELMSetFrostTable(elm, b1, nc, ierr);  call check(ierr, subname, 'FrostTable')
+    deallocate(b1)
+    end if
+
     deallocate(bs)
     if (masterproc) then
-       write(logunit,*) subname,'re-seeded snow state after soil kernel init'
+       write(logunit,*) subname,'re-seeded snow state and water table after soil kernel init'
        call shr_sys_flush(logunit)
     end if
 

@@ -95,6 +95,9 @@ module kelmPftconMod
   ! Critical soil temperature for soil water stress [C]. Scalar on file
   ! (dimension allpfts = 1), not per PFT, despite living with the PFT params.
   real(r8), public :: tc_stress = 0.0_r8
+  ! ELM: pftvarcon rsub_top_globalmax [mm/s] -- 10 when the paramfile does
+  ! not carry it (clm_params_c180301 does not; c211124 has 0.022).
+  real(r8), public :: rsub_top_globalmax = 10.0_r8
 
   logical, public :: pftcon_read = .false.
 
@@ -210,6 +213,20 @@ contains
     end if
     tc_stress = scalar(1)
 
+    ! ELM: pftvarcon :: pftconrd, readvar with posNOTonfile.
+    call pio_seterrorhandling(ncid, PIO_BCAST_ERROR)
+    status = pio_inq_varid(ncid, 'rsub_top_globalmax', varid)
+    call pio_seterrorhandling(ncid, PIO_INTERNAL_ERROR)
+    if (status == PIO_NOERR) then
+       status = pio_get_var(ncid, varid, scalar(1))
+       if (status /= PIO_NOERR) then
+          call shr_sys_abort(subname//'ERROR: cannot read rsub_top_globalmax from '//trim(fname))
+       end if
+       rsub_top_globalmax = scalar(1)
+    else
+       rsub_top_globalmax = 10.0_r8
+    end if
+
     call pio_closefile(ncid)
     pftcon_read = .true.
 
@@ -226,6 +243,7 @@ contains
        write(logunit,*) '    rhol vis  [-]   ',minval(rhol(:,1)),' .. ',maxval(rhol(:,1))
        write(logunit,*) '    taul vis  [-]   ',minval(taul(:,1)),' .. ',maxval(taul(:,1))
        write(logunit,*) '    tc_stress [C]   ',tc_stress
+       write(logunit,*) '    rsub_top_globalmax [mm/s] ',rsub_top_globalmax
        call shr_sys_flush(logunit)
     end if
 

@@ -102,6 +102,11 @@ module kelmFinidatMod
   real(r8), allocatable, public :: fi_t_veg(:), fi_h2ocan(:), fi_fwet(:)
   real(r8), allocatable, public :: fi_elai(:), fi_esai(:), fi_htop(:)
   real(r8), allocatable, public :: fi_albd(:,:), fi_albi(:,:)
+  ! nlevcan = 1: the canopy layer's LAI and sunlit fraction (SurfaceAlbedo
+  ! outputs ELM restarts), read by CanopySunShadeFractions before the first
+  ! albedo step. Used by BGC starts (kelm_kokkos_push_finidat).
+  real(r8), allocatable, public :: fi_tlai_z(:,:), fi_fsun_z(:,:)
+  real(r8), allocatable, public :: fi_vcmaxcintsun(:), fi_vcmaxcintsha(:)
 
   integer, public :: fi_ncol = 0, fi_npft = 0, fi_nlun = 0
 
@@ -173,6 +178,8 @@ contains
     allocate(fi_t_veg(fi_npft), fi_h2ocan(fi_npft), fi_fwet(fi_npft), &
              fi_elai(fi_npft), fi_esai(fi_npft), fi_htop(fi_npft))
     allocate(fi_albd(2, fi_npft), fi_albi(2, fi_npft))
+    allocate(fi_tlai_z(1, fi_npft), fi_fsun_z(1, fi_npft))
+    allocate(fi_vcmaxcintsun(fi_npft), fi_vcmaxcintsha(fi_npft))
 
     call read_int1d (ncid, fname, 'SNLSNO'      , fi_snl)
     call read_real2d(ncid, fname, 'T_SOISNO'    , fi_t_soisno)
@@ -228,6 +235,10 @@ contains
     call read_real1d(ncid, fname, 'htop'   , fi_htop)
     call read_real2d(ncid, fname, 'albd'   , fi_albd)
     call read_real2d(ncid, fname, 'albi'   , fi_albi)
+    call read_real2d(ncid, fname, 'tlai_z' , fi_tlai_z)
+    call read_real2d(ncid, fname, 'fsun_z' , fi_fsun_z)
+    call read_real1d(ncid, fname, 'vcmaxcintsun', fi_vcmaxcintsun)
+    call read_real1d(ncid, fname, 'vcmaxcintsha', fi_vcmaxcintsha)
 
     call pio_closefile(ncid)
     finidat_read = .true.
@@ -294,6 +305,10 @@ contains
     if (allocated(fi_esai))              deallocate(fi_esai)
     if (allocated(fi_htop))              deallocate(fi_htop)
     if (allocated(fi_albd))              deallocate(fi_albd)
+    if (allocated(fi_tlai_z))            deallocate(fi_tlai_z)
+    if (allocated(fi_fsun_z))            deallocate(fi_fsun_z)
+    if (allocated(fi_vcmaxcintsun))      deallocate(fi_vcmaxcintsun)
+    if (allocated(fi_vcmaxcintsha))      deallocate(fi_vcmaxcintsha)
     if (allocated(fi_albi))              deallocate(fi_albi)
     finidat_read = .false.
     fi_ncol = 0; fi_npft = 0; fi_nlun = 0

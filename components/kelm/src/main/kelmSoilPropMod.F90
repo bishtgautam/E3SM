@@ -78,6 +78,9 @@ module kelmSoilPropMod
   real(r8), public, pointer :: tkdry (:,:) => null()  ! (nc, nlevgrnd) dry-soil conductivity, W/m/K
   real(r8), public, pointer :: tksatu(:,:) => null()  ! (nc, nlevgrnd) saturated conductivity, W/m/K
   real(r8), public, pointer :: csol  (:,:) => null()  ! (nc, nlevgrnd) heat capacity, J/m3/K
+  ! BGC reads these two (B7e). ELM: soilstate_vars%bd_col, %cellorg_col.
+  real(r8), public, pointer :: bd_soi     (:,:) => null()  ! (nc, nlevgrnd) bulk density, kg/m3
+  real(r8), public, pointer :: cellorg_soi(:,:) => null()  ! (nc, nlevgrnd) organic matter, kg/m3; spval below nlevbed
 
   !--------------------------------------------------------------------------
   ! Cold-start column state, on the snow+ground index space the kernels use.
@@ -173,6 +176,7 @@ contains
              watfc(num_columns, nlevgrnd), tkmg(num_columns, nlevgrnd), &
              tkdry(num_columns, nlevgrnd), tksatu(num_columns, nlevgrnd), &
              csol(num_columns, nlevgrnd))
+    allocate(bd_soi(num_columns, nlevgrnd), cellorg_soi(num_columns, nlevgrnd))
 
     do c = 1, num_columns
        do j = 1, nlevgrnd
@@ -254,6 +258,14 @@ contains
           ! matter -- and was the first coupled divergence from identical
           ! state (2026-10-04, probe from elm.r.0001-04-01).
           bd  = (1.0_r8 - wsat_min) * 2.7e3_r8
+          bd_soi(c,j) = bd
+          ! ELM SoilStateType: cellorg = om_frac*organic_max on the bedrock-free
+          ! layers; InitAllocate's spval below.
+          if (j <= nlevbed) then
+             cellorg_soi(c,j) = om_frac*organic_max
+          else
+             cellorg_soi(c,j) = 1.0e36_r8
+          end if
           if (sand + clay <= 0.0_r8) then
              call shr_sys_abort(subname//'ERROR: column has neither sand nor clay')
           end if
@@ -420,6 +432,8 @@ contains
   !-----------------------------------------------------------------------
   subroutine kelm_soil_prop_clean()
     implicit none
+    if (associated(bd_soi)) deallocate(bd_soi)
+    if (associated(cellorg_soi)) deallocate(cellorg_soi)
     if (associated(watsat)) deallocate(watsat)
     if (associated(bsw))    deallocate(bsw)
     if (associated(sucsat)) deallocate(sucsat)

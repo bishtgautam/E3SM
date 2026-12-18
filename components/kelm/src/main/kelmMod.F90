@@ -41,9 +41,10 @@ module kelmMod
 
   use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
   use kelmBgcStreamsMod     , only : kelm_bgc_streams_advance
-  use kelmBgcInitMod        , only : kelm_bgc_push_surface
+  use kelmBgcInitMod        , only : kelm_bgc_push_surface, kelm_bgc_apply_finidat, kelm_bgc_dump_registry, &
+                                      bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
-                                      kELMStepInputs, kELMRunStep, kELMRunStepFailedKernel, &
+                                      kELMStepInputs, kELMRestartFieldFind, kELMRestartFieldInfo, kELMRestartFieldGet, kELMRunStep, kELMRunStepFailedKernel, &
                                       kELMSetGroundHeatFluxSb, &
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
@@ -293,6 +294,10 @@ module kelmMod
   ! initialization (InitDaylength set dayl and prev_dayl). True until the
   ! first kELMRunStep of this run, startup or continue.
   logical, private :: bgc_daylength_first = .true.
+  ! ELM's InitDaylength declinations, at the clock as elm_initialize reads it
+  ! and one step before (kelm_set_init_declin, from the MCT layer).
+  real(r8), private :: bgc_declin_init = 0._r8, bgc_declinm1_init = 0._r8
+  integer, private :: bgc_steps_dumped = 0   ! <kelm_bgc_params_dump>.step1, .step2
   ! History's activation is deferred to kelm_run (see the comment at its
   ! call site there): it needs col_npfts/col_pfti/wtcol, which
   ! kelm_soil_kernel_init pushes on the first step, not kelm_init.
@@ -316,6 +321,7 @@ module kelmMod
   public :: kelm_read_namelist
   public :: kelm_init
   public :: kelm_run
+  public :: kelm_set_init_declin
   public :: kelm_final
   public :: kelm_restart_set_start
   public :: kelm_restart_write
@@ -728,7 +734,7 @@ contains
     ! nlevdecomp = nlevsoi = 10, nlevdecomp_full = nlevgrnd = 15; the CN
     ! cascade's 8 pools and 9 transitions). Before history registers fields.
     if (kelm_use_bgc) then
-       call kELMAllocateBgc(kelm_state, 10, 15, 8, 9, ierr_kelm)
+       call kELMAllocateBgc(kelm_state, bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans, ierr_kelm)
        if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateBgc failed')
     end if
 
@@ -876,11 +882,21 @@ contains
           ! Soil-prop arrays FIRST: the first-step soil kernel init re-pushes
           ! from them, so seeding only the device would be undone one step in.
           call kelm_finidat_apply_soilprop(logunit)
-          call kelm_kokkos_push_finidat(kelm_state, logunit)
+          call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
           ! Urban state too (U8 probe); lake is still a cold start (STATUS L1).
           call kelm_urban_apply_finidat(kelm_state, logunit)
           ! Glacier state (glacier plan, identical-IC probes).
           call kelm_glacier_apply_finidat(kelm_state, logunit)
+          ! BGC state (B7e), by name from the same file. The validation dump
+          ! rides on kelm_bgc_params_dump (<it>.finidat).
+          if (kelm_use_bgc) then
+             if (len_trim(kelm_bgc_params_dump) > 0) then
+                call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, &
+                                            trim(kelm_bgc_params_dump)//'.finidat')
+             else
+                call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')
+             end if
+          end if
        end if
 
        ! Every kernel runs; there is no namelist switch. The library can
@@ -1195,7 +1211,7 @@ contains
           ! soil_kernel_init pushes _p1 with an empty snow half; the collapse
           ! that follows would write that back over the seeded snowpack.
           if (len_trim(finidat) > 0) then
-             call kelm_kokkos_reseed_finidat_snow(kelm_state, logunit)
+             call kelm_kokkos_reseed_finidat_snow(kelm_state, logunit, bgc=kelm_use_bgc)
           end if
        end if
     end if
@@ -1289,6 +1305,8 @@ contains
           step_in%cal_tod        = hist_tod
        end if
        step_in%bgc_first_step    = merge(1, 0, bgc_daylength_first)
+       step_in%declin_init       = bgc_declin_init
+       step_in%declinm1_init     = bgc_declinm1_init
        bgc_daylength_first       = .false.
        ! BGC mode: the four forcing streams at the step's END date (ELM's
        ! ndep_interp, FireInterp, pdep_interp at the top of elm_drv).
@@ -1317,11 +1335,23 @@ contains
        if (kelm_use_bgc) then
           block
             integer :: bgc_err(5), st
+            character(len=8) :: step_tag
+            ! Validation: the whole BGC state after the run's first two steps
+            ! (tools/check_bgc_finidat.py --tag bgc_s13 [--ts 1] against ELM).
+            bgc_steps_dumped = bgc_steps_dumped + 1
+            if (bgc_steps_dumped <= 2 .and. len_trim(kelm_bgc_params_dump) > 0) then
+               write(step_tag,'(a,i0)') '.step', bgc_steps_dumped
+               call kelm_bgc_dump_registry(kelm_state, trim(kelm_bgc_params_dump)//trim(step_tag))
+            end if
             call kELMGetBgcStepErrors(kelm_state, bgc_err, st)
             if (st /= KELM_SUCCESS) call shr_sys_abort('(kelm_run) ERROR: kELMGetBgcStepErrors failed')
             if (any(bgc_err /= 0)) then
                write(logunit,*) '(kelm_run) BGC step errors: C, N, P balance columns ', bgc_err(1:3), &
                     '; CH4 transport ', bgc_err(4), ', CH4 balance ', bgc_err(5)
+               ! ELM's endrun messages print the balance terms: so do we.
+               call log_bgc_balance_terms(logunit)
+               if (len_trim(kelm_bgc_params_dump) > 0) &
+                    call kelm_bgc_dump_registry(kelm_state, trim(kelm_bgc_params_dump)//'.failstep')
                call shr_sys_flush(logunit)
                call shr_sys_abort('(kelm_run) ERROR: BGC balance check failed (as ELM endrun)')
             end if
@@ -1579,5 +1609,44 @@ contains
     end if
     deallocate(tab)
   end function kelm_restart_load_export
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_set_init_declin(declin, declinm1)
+    ! ELM: elm_initializeMod :: initialize2 (init_orbd) -> DaylengthMod ::
+    ! InitDaylength: the declination at the clock as initialization reads it,
+    ! and one step before. Used on the first step of a run only.
+    real(r8), intent(in) :: declin, declinm1
+    bgc_declin_init = declin
+    bgc_declinm1_init = declinm1
+  end subroutine kelm_set_init_declin
+
+  !-----------------------------------------------------------------------
+  subroutine log_bgc_balance_terms(logunit)
+    ! The C/N/P column balance terms (ColCBalanceCheck's errcb, begcb, endcb,
+    ! inputs, outputs), read from the registry, every natural column.
+    integer, intent(in) :: logunit
+    character(len=*), parameter :: el(3) = ['cs', 'ns', 'ps'], term(5) = &
+         ['errb   ', 'begb   ', 'endb   ', 'inputs ', 'outputs']
+    character(len=64) :: name
+    character(len=128) :: got
+    integer :: e, t, i, m1, m2, kind, ierr
+    real(r8), allocatable :: v(:)
+    do e = 1, 3
+       do t = 1, 5
+          if (t <= 3) then
+             name = 'bgccol:'//el(e)//'.base.'//trim(term(t))
+          else
+             name = 'bgccol:'//el(e)(1:1)//'f.base.'//trim(term(t))
+          end if
+          call kELMRestartFieldFind(kelm_state, trim(name), i, ierr)
+          if (ierr /= KELM_SUCCESS) cycle
+          call kELMRestartFieldInfo(kelm_state, i, got, m1, m2, kind, ierr)
+          allocate(v(m1*max(m2,1)))
+          call kELMRestartFieldGet(kelm_state, i, v, size(v), ierr)
+          write(logunit,'(a,a,4es24.15)') '(kelm_run)   ', trim(name), v(1:min(4,size(v)))
+          deallocate(v)
+       end do
+    end do
+  end subroutine log_bgc_balance_terms
 
 end module kelmMod
