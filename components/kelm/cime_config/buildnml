@@ -80,6 +80,36 @@ def buildnml(case, caseroot, compname):
     # Invoke kelm build-namelist - output will go in $CASEBUILD/kelmconf
     #--------------------------------------------------------------------
 
+    # KELM_BLDNML_OPTS: ELM's build-namelist options kELM understands. Only
+    # -bgc_spinup on|off (ELM's: spinup_state 1|0), set by the BGC compsets
+    # to "off"; ./xmlchange KELM_BLDNML_OPTS="-bgc_spinup on" for AD.
+    kelm_bldnml_opts = case.get_value("KELM_BLDNML_OPTS") or ""
+    toks = kelm_bldnml_opts.split()
+    spinup_state = None
+    i = 0
+    while i < len(toks):
+        expect(toks[i] == "-bgc_spinup" and i + 1 < len(toks) and toks[i + 1] in ("on", "off"),
+               "KELM_BLDNML_OPTS = '{}': kelm understands only '-bgc_spinup on|off'"
+               .format(kelm_bldnml_opts))
+        spinup_state = 1 if toks[i + 1] == "on" else 0
+        i += 2
+    if spinup_state is not None:
+        expect("kelm_use_bgc=.true." in kelm_namelist_opts.replace(" ", "").lower(),
+               "KELM_BLDNML_OPTS sets -bgc_spinup but the compset is not a kELM BGC one")
+        # The -namelist values win over user_nl_kelm: refuse a disagreement
+        # rather than override it (ELM's build-namelist aborts likewise).
+        if os.path.isfile(user_nl):
+            for line in open(user_nl):
+                if line.lstrip().startswith("!") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                if key.strip().lower() == "spinup_state":
+                    expect(int(val.split("!")[0].strip()) == spinup_state,
+                           "user_nl_kelm sets spinup_state = {} but KELM_BLDNML_OPTS has "
+                           "'{}'; change KELM_BLDNML_OPTS instead"
+                           .format(val.strip(), kelm_bldnml_opts))
+        kelm_namelist_opts += " spinup_state={}".format(spinup_state)
+
     sysmod  = os.path.join(srcroot, "components/kelm/bld/build-namelist")
     sysmod += " -infile {}/cesm_namelist".format(lndconf_dir)
     sysmod += " -caseroot {}".format(caseroot)

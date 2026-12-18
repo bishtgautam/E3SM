@@ -17,6 +17,9 @@
     <type>char</type>
     <valid_values></valid_values>
     <default_value></default_value>
+    <values>
+      <value compset="_KELM%[^_]*CNPRDCTCBC">kelm_use_bgc=.true.</value>
+    </values>
     <group>run_component_kelm</group>
     <file>env_run.xml</file>
     <desc>KELM-specific namelist settings for the KELM build-namelist.
@@ -25,6 +28,20 @@
       you want to modify this value for your experiment, you should use your own
       user-defined component sets via using create_newcase with a compset_file
       argument.</desc>
+  </entry>
+
+  <entry id="KELM_BLDNML_OPTS">
+    <type>char</type>
+    <default_value></default_value>
+    <values>
+      <value compset="_KELM%[^_]*CNPRDCTCBC">-bgc_spinup off</value>
+    </values>
+    <group>run_component_kelm</group>
+    <file>env_run.xml</file>
+    <desc>ELM build-namelist options kELM understands: only
+      "-bgc_spinup on|off" (BGC compsets; ELM's spinup_state 1|0, read by
+      cime_config/buildnml). Set "-bgc_spinup on" for accelerated
+      decomposition spinup.</desc>
   </entry>
 
   <entry id="ELM_USRDAT_NAME">
@@ -49,6 +66,7 @@
 
   <description>
     <desc compset="_KELM">KELM:</desc>
+    <desc compset="_KELM%[^_]*CNPRDCTCBC">C-N-P, nutrient competition via relative demand, ctc soil cascade with black carbon deposition, methane (ELM's CNPRDCTCBC; natural vegetation only):</desc>
   </description>
 
   <help>

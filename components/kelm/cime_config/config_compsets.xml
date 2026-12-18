@@ -19,6 +19,14 @@
     <lname>1850_DATM%QIA_KELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- BGC: ELM's I1850CNPRDCTCBC (CNP, RD, CTC, CH4). AD spinup with
+       ./xmlchange KELM_BLDNML_OPTS="-bgc_spinup on". The case still needs
+       the _cnp fsurdat (plans: B-8) and, for a warm start, finidat. -->
+  <compset>
+    <alias>I1850KELMCNPRDCTCBC</alias>
+    <lname>1850_DATM%QIA_KELM%CNPRDCTCBC_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <!-- GSWP3 forcing, as ELM's IGSWELM but with SROF; used to compare kELM
        and ELM on the same forcing -->
   <compset>
