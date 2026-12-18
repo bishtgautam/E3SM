@@ -45,6 +45,13 @@ attributes to express the dependency.
 <!-- Every kernel always runs, so the inputs they need default to the files
      ELM itself resolves for this configuration (relative to DIN_LOC_ROOT) -->
 <fparamfile>lnd/clm2/paramdata/clm_params_c180301.nc</fparamfile>
+<!-- BGC mode (kelm_use_bgc): ELM's files for I1850CNPRDCTCBC (nu_com RD, sim_year 1850) -->
+<fsoilordercon>lnd/clm2/paramdata/CNP_parameters_c180529.nc</fsoilordercon>
+<stream_fldfilename_ndep>lnd/clm2/ndepdata/fndep_elm_cbgc_exp_simyr1849-2101_1.9x2.5_ssp245_c240903.nc</stream_fldfilename_ndep>
+<stream_fldfilename_pdep>lnd/clm2/pdepdata/fpdep_clm_hist_simyr2000_1.9x2.5_c150929.nc</stream_fldfilename_pdep>
+<stream_fldfilename_popdens>lnd/clm2/firedata/elmforc.Li_20181205_mod_hist_SSP2_CMIP6_hdm_0.5x0.5_AVHRR_simyr1850-2100_c240906.nc</stream_fldfilename_popdens>
+<stream_fldfilename_lightng>atm/datm7/NASA_LIS/clmforc.Li_2012_climo1995-2011.T62.lnfm_Total_c140423.nc</stream_fldfilename_lightng>
+
 <fsnowoptics>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</fsnowoptics>
 <fsnowaging>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</fsnowaging>
 

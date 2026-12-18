@@ -461,4 +461,184 @@ library, one per line, to this file (in the run directory) for
 tools/check_bgc_params.py to compare with instrumented ELM's.
 </entry>
 
+<entry id="stream_fldfilename_ndep"
+       type="char*256"
+       category="kelm_bgc_streams"
+       input_pathname="abs"
+       group="ndepdyn_nml"
+       valid_values="" >
+BGC mode: ELM's ndepdyn_nml stream file (ndepStreamMod).
+</entry>
+
+<entry id="stream_year_first_ndep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="ndepdyn_nml"
+       valid_values="" >
+BGC mode: first stream year to use (ELM ndepdyn_nml).
+</entry>
+
+<entry id="stream_year_last_ndep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="ndepdyn_nml"
+       valid_values="" >
+BGC mode: last stream year to use (ELM ndepdyn_nml).
+</entry>
+
+<entry id="model_year_align_ndep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="ndepdyn_nml"
+       valid_values="" >
+BGC mode: model year aligned with stream_year_first_ndep (ELM ndepdyn_nml; default 1).
+</entry>
+
+<entry id="ndepmapalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="ndepdyn_nml"
+       valid_values="" >
+BGC mode: spatial mapping of the ndep stream (ELM ndepdyn_nml; bilinear, nn on single-point grids).
+</entry>
+
+<entry id="stream_fldfilename_pdep"
+       type="char*256"
+       category="kelm_bgc_streams"
+       input_pathname="abs"
+       group="pdepdyn_nml"
+       valid_values="" >
+BGC mode: ELM's pdepdyn_nml stream file (pdepStreamMod).
+</entry>
+
+<entry id="stream_year_first_pdep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="pdepdyn_nml"
+       valid_values="" >
+BGC mode: first stream year to use (ELM pdepdyn_nml).
+</entry>
+
+<entry id="stream_year_last_pdep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="pdepdyn_nml"
+       valid_values="" >
+BGC mode: last stream year to use (ELM pdepdyn_nml).
+</entry>
+
+<entry id="model_year_align_pdep"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="pdepdyn_nml"
+       valid_values="" >
+BGC mode: model year aligned with stream_year_first_pdep (ELM pdepdyn_nml; default 1).
+</entry>
+
+<entry id="pdepmapalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="pdepdyn_nml"
+       valid_values="" >
+BGC mode: spatial mapping of the pdep stream (ELM pdepdyn_nml; bilinear, nn on single-point grids).
+</entry>
+
+<entry id="stream_fldfilename_popdens"
+       type="char*256"
+       category="kelm_bgc_streams"
+       input_pathname="abs"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: ELM's popd_streams stream file (FireDataBaseType hdm_init).
+</entry>
+
+<entry id="stream_year_first_popdens"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: first stream year to use (ELM popd_streams).
+</entry>
+
+<entry id="stream_year_last_popdens"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: last stream year to use (ELM popd_streams).
+</entry>
+
+<entry id="model_year_align_popdens"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: model year aligned with stream_year_first_popdens (ELM popd_streams; default 1).
+</entry>
+
+<entry id="popdensmapalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: spatial mapping of the popdens stream (ELM popd_streams; bilinear, nn on single-point grids).
+</entry>
+
+<entry id="stream_fldfilename_lightng"
+       type="char*256"
+       category="kelm_bgc_streams"
+       input_pathname="abs"
+       group="light_streams"
+       valid_values="" >
+BGC mode: ELM's light_streams stream file (FireDataBaseType lnfm_init).
+</entry>
+
+<entry id="stream_year_first_lightng"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="light_streams"
+       valid_values="" >
+BGC mode: first stream year to use (ELM light_streams).
+</entry>
+
+<entry id="stream_year_last_lightng"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="light_streams"
+       valid_values="" >
+BGC mode: last stream year to use (ELM light_streams).
+</entry>
+
+<entry id="model_year_align_lightng"
+       type="integer"
+       category="kelm_bgc_streams"
+       group="light_streams"
+       valid_values="" >
+BGC mode: model year aligned with stream_year_first_lightng (ELM light_streams; default 1).
+</entry>
+
+<entry id="lightngmapalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="light_streams"
+       valid_values="" >
+BGC mode: spatial mapping of the lightng stream (ELM light_streams; bilinear, nn on single-point grids).
+</entry>
+
+<entry id="popdens_tintalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="popd_streams"
+       valid_values="" >
+BGC mode: time interpolation of population density (ELM default nearest).
+</entry>
+
+<entry id="lightng_tintalgo"
+       type="char*256"
+       category="kelm_bgc_streams"
+       group="light_streams"
+       valid_values="" >
+BGC mode: time interpolation of lightning (ELM default linear).
+</entry>
+
 </namelist_definition>

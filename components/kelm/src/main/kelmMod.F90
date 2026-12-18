@@ -23,7 +23,7 @@ module kelmMod
   use kelmSpmdMod , only : masterproc, iam, npes, mpicom_lnd
   use kelmIO      , only : kelm_pio_init, kelm_read_domain
   use kelmTimerMod, only : kelm_t_start, kelm_t_stop
-  use kelmSurfdataMod, only : kelm_read_surfdata, kelm_surfdata_clean, &
+  use kelmSurfdataMod, only : kelm_read_surfdata, kelm_read_surfdata_bgc, kelm_surfdata_clean, &
                                surfdata_read, numurbl, natpft, nlevsoi, &
                                pct_natveg, pct_crop, pct_lake, pct_wetland, &
                                pct_glacier, pct_urban
@@ -40,13 +40,16 @@ module kelmMod
   use kelmForcingMod , only : kelm_forcing_init, kelm_forcing_clean
 
   use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
+  use kelmBgcStreamsMod     , only : kelm_bgc_streams_advance
+  use kelmBgcInitMod        , only : kelm_bgc_push_surface
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
                                       kELMStepInputs, kELMRunStep, kELMRunStepFailedKernel, &
                                       kELMSetGroundHeatFluxSb, &
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
-                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc
+                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, &
+                                      kELMGetBgcStepErrors
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
   use kelmPftconMod         , only : kelm_read_pftcon, kelm_pftcon_clean, pftcon_read
@@ -461,8 +464,8 @@ contains
           call shr_sys_abort(subname//' ERROR: spinup_state must be 0 or 1 (ELM spinup_state 2 is not supported)')
        if (nyears_ad_carbon_only /= 0) &
           call shr_sys_abort(subname//' ERROR: nyears_ad_carbon_only must be 0 in kELM BGC mode')
-       if (len_trim(fsoilordercon) == 0 .or. len_trim(fparamfile) == 0) &
-          call shr_sys_abort(subname//' ERROR: kelm_use_bgc needs fparamfile and fsoilordercon')
+       if (len_trim(fsoilordercon) == 0 .or. len_trim(fparamfile) == 0 .or. len_trim(fsurdat) == 0) &
+          call shr_sys_abort(subname//' ERROR: kelm_use_bgc needs fparamfile, fsoilordercon and fsurdat')
        if (use_single_pft) &
           call shr_sys_abort(subname//' ERROR: kelm_use_bgc does not support use_single_pft')
     end if
@@ -657,6 +660,7 @@ contains
                                 read_finetop=use_finetop_rad, &
                                 read_soil_albedo=use_surfdata_soil_albedo, &
                                 read_pft_type=use_single_pft)
+       if (kelm_use_bgc) call kelm_read_surfdata_bgc(logunit, fsurdat, natural_id_cells_owned)
        call kelm_t_stop('kelm_read_surfdata')
        call kelm_report_composition(logunit)
        call kelm_build_subgrid(logunit, num_cells_owned)
@@ -839,6 +843,7 @@ contains
             call kelm_bgc_params_push(kelm_state, logunit, fparamfile, fsoilordercon, bgc_set, &
                                       kelm_bgc_params_dump)
           end block
+          call kelm_bgc_push_surface(kelm_state, logunit)
        end if
 
        ! Photosynthesis. Needs the PFT parameters, and needs SurfaceAlbedo to
@@ -1285,6 +1290,16 @@ contains
        end if
        step_in%bgc_first_step    = merge(1, 0, bgc_daylength_first)
        bgc_daylength_first       = .false.
+       ! BGC mode: the four forcing streams at the step's END date (ELM's
+       ! ndep_interp, FireInterp, pdep_interp at the top of elm_drv).
+       if (kelm_use_bgc) then
+          if (.not. (present(hist_year) .and. present(hist_month) .and. &
+                     present(hist_day) .and. present(hist_tod))) then
+             call shr_sys_abort('(kelm_run) ERROR: BGC mode needs the step date')
+          end if
+          call kelm_bgc_streams_advance(kelm_state, hist_year, hist_month, hist_day, hist_tod, &
+                                        step_in%dayspyr, num_cells_owned, logunit)
+       end if
        call kELMRunStep(kelm_state, step_in, ierr_rs)
        if (ierr_rs /= KELM_SUCCESS) then
           kfail = kELMRunStepFailedKernel(kelm_state)
@@ -1295,6 +1310,22 @@ contains
              call shr_sys_abort('(kelm_run) ERROR: kELMRunStep failed (root stress, '// &
                   'photosynthesis forcing, ground heat flux, phenology or albedo)')
           end if
+       end if
+       ! BGC mode: ELM's endrun conditions in the step's BGC stages
+       ! (ColCBalanceCheck/ColNBalanceCheck/ColPBalanceCheck, CH4's
+       ! transport and conservation checks), counted by the library.
+       if (kelm_use_bgc) then
+          block
+            integer :: bgc_err(5), st
+            call kELMGetBgcStepErrors(kelm_state, bgc_err, st)
+            if (st /= KELM_SUCCESS) call shr_sys_abort('(kelm_run) ERROR: kELMGetBgcStepErrors failed')
+            if (any(bgc_err /= 0)) then
+               write(logunit,*) '(kelm_run) BGC step errors: C, N, P balance columns ', bgc_err(1:3), &
+                    '; CH4 transport ', bgc_err(4), ', CH4 balance ', bgc_err(5)
+               call shr_sys_flush(logunit)
+               call shr_sys_abort('(kelm_run) ERROR: BGC balance check failed (as ELM endrun)')
+            end if
+          end block
        end if
     end if
 

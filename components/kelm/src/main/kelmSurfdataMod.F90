@@ -132,6 +132,15 @@ module kelmSurfdataMod
   !--------------------------------------------------------------------------
   ! Soil properties, per owned cell
   !--------------------------------------------------------------------------
+  ! BGC mode (B7d): ELM's CNStateType surface reads, per owned cell.
+  real(r8), public, pointer :: bgc_gdp(:)       => null()  ! gdp, k 1995US$/capita
+  real(r8), public, pointer :: bgc_peatf(:)     => null()  ! peatf, -
+  real(r8), public, pointer :: bgc_abm(:)       => null()  ! abm, peak crop fire month
+  real(r8), public, pointer :: bgc_soilorder(:) => null()  ! SOIL_ORDER (12 when absent, as ELM)
+  real(r8), public, pointer :: bgc_labp(:)      => null()  ! LABILE_P, gP/m2
+  real(r8), public, pointer :: bgc_secp(:)      => null()  ! SECONDARY_P, gP/m2
+  real(r8), public, pointer :: bgc_occp(:)      => null()  ! OCCLUDED_P, gP/m2
+  real(r8), public, pointer :: bgc_prip(:)      => null()  ! APATITE_P, gP/m2
   real(r8), public, pointer :: pct_sand(:,:)    => null()  ! (ncells, nlevsoi)
   real(r8), public, pointer :: pct_clay(:,:)    => null()  ! (ncells, nlevsoi)
   real(r8), public, pointer :: organic(:,:)     => null()  ! (ncells, nlevsoi)
@@ -207,6 +216,7 @@ module kelmSurfdataMod
   logical, public :: surfdata_read = .false.
 
   public :: kelm_read_surfdata
+  public :: kelm_read_surfdata_bgc
   public :: kelm_surfdata_clean
 
 contains
@@ -810,6 +820,62 @@ contains
   end function get_dimlen
 
   !-----------------------------------------------------------------------
+  subroutine kelm_read_surfdata_bgc(iulog, fname, cell_ids)
+    !
+    ! !DESCRIPTION:
+    ! BGC mode (B7d): the surface fields ELM's CNStateType reads at init
+    ! (InitCold): gdp, peatf and abm (required, as ELM's endrun), SOIL_ORDER
+    ! (12 where absent, as ELM), and the four P pools LABILE_P, SECONDARY_P,
+    ! OCCLUDED_P, APATITE_P. ELM runs with pdatasets_present = .false. when a
+    ! P pool is absent; kELM supports only the _cnp files that carry them
+    ! (B-8), so a missing pool is an error. After kelm_read_surfdata, whose
+    ! grid convention this reuses.
+    !
+    implicit none
+    integer         , intent(in) :: iulog
+    character(len=*), intent(in) :: fname
+    integer         , intent(in) :: cell_ids(:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status, ncells, ngrid, varid
+    character(len=*), parameter :: subname = 'kelm_read_surfdata_bgc'
+
+    ncells = size(cell_ids)
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    if (structured) then
+       ngrid = nlon_s * nlat_s
+    else
+       ngrid = get_dimlen(ncid, fname, 'gridcell')
+    end if
+    allocate(bgc_gdp(ncells), bgc_peatf(ncells), bgc_abm(ncells), bgc_soilorder(ncells), &
+             bgc_labp(ncells), bgc_secp(ncells), bgc_occp(ncells), bgc_prip(ncells))
+    call read_gc_real1d(ncid, fname, 'gdp'  , ngrid, cell_ids, bgc_gdp)
+    call read_gc_real1d(ncid, fname, 'peatf', ngrid, cell_ids, bgc_peatf)
+    call read_gc_real1d(ncid, fname, 'abm'  , ngrid, cell_ids, bgc_abm)
+    call read_gc_real1d_opt(iulog, ncid, fname, 'SOIL_ORDER', ngrid, cell_ids, bgc_soilorder, 12._r8)
+    call pio_seterrorhandling(ncid, PIO_BCAST_ERROR)
+    status = pio_inq_varid(ncid, 'LABILE_P', varid)
+    call pio_seterrorhandling(ncid, PIO_INTERNAL_ERROR)
+    if (status /= PIO_NOERR) then
+       call shr_sys_abort(subname//' ERROR: '//trim(fname)//' has no P pools (LABILE_P ...); '// &
+            'kELM BGC needs a _cnp surface dataset')
+    end if
+    call read_gc_real1d(ncid, fname, 'LABILE_P'   , ngrid, cell_ids, bgc_labp)
+    call read_gc_real1d(ncid, fname, 'SECONDARY_P', ngrid, cell_ids, bgc_secp)
+    call read_gc_real1d(ncid, fname, 'OCCLUDED_P' , ngrid, cell_ids, bgc_occp)
+    call read_gc_real1d(ncid, fname, 'APATITE_P'  , ngrid, cell_ids, bgc_prip)
+    call pio_closefile(ncid)
+    if (masterproc .and. ncells > 0) then
+       write(iulog,*) subname,': cell 1 gdp ',bgc_gdp(1),' peatf ',bgc_peatf(1),' abm ',bgc_abm(1), &
+            ' soil order ',bgc_soilorder(1)
+       write(iulog,*) subname,': cell 1 P pools labile ',bgc_labp(1),' secondary ',bgc_secp(1), &
+            ' occluded ',bgc_occp(1),' apatite ',bgc_prip(1)
+    end if
+
+  end subroutine kelm_read_surfdata_bgc
+
+  !-----------------------------------------------------------------------
   subroutine read_gc_real1d(ncid, fname, varname, ngrid, cell_ids, out)
     !
     ! !DESCRIPTION:
@@ -1064,6 +1130,8 @@ contains
     implicit none
 
     if (associated(pct_natveg))  deallocate(pct_natveg)
+    if (associated(bgc_gdp)) deallocate(bgc_gdp, bgc_peatf, bgc_abm, bgc_soilorder, &
+                                        bgc_labp, bgc_secp, bgc_occp, bgc_prip)
     if (associated(pct_crop))    deallocate(pct_crop)
     if (associated(pct_lake))    deallocate(pct_lake)
     if (associated(lakedepth_in)) deallocate(lakedepth_in)

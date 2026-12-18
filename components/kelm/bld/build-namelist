@@ -336,6 +336,36 @@ if ($LND_GRID eq "null") {
         add_default($nl, 'kelm_co2_ppmv');
     }
 
+    # BGC mode (kelm_use_bgc in user_nl_kelm): ELM's inputs for its
+    # I1850CNPRDCTCBC configuration -- the clm_params ELM reads there, the
+    # RD soil-order file, and its four BGC forcing streams (lnd_in groups
+    # ndepdyn_nml, pdepdyn_nml, popd_streams, light_streams, as ELM's), for
+    # sim_year 1850. Single-point grids map nearest-neighbour, as ELM's
+    # namelist_defaults do.
+    my $use_bgc = $nl->get_value('kelm_use_bgc');
+    $use_bgc = (defined $use_bgc && $use_bgc =~ /^\.?t/i);
+    if ($use_bgc) {
+        my $mapalgo = ($LND_GRID =~ /^1x1_|^5x5_amazon/) ? "nn" : "bilinear";
+        add_default($nl, 'fparamfile', 'val'=>"lnd/clm2/paramdata/clm_params_c211124.nc");
+        add_default($nl, 'fsoilordercon');
+        add_default($nl, 'stream_fldfilename_ndep');
+        add_default($nl, 'stream_year_first_ndep', 'val'=>1850);
+        add_default($nl, 'stream_year_last_ndep', 'val'=>1850);
+        add_default($nl, 'ndepmapalgo', 'val'=>$mapalgo);
+        add_default($nl, 'stream_fldfilename_pdep');
+        add_default($nl, 'stream_year_first_pdep', 'val'=>2000);
+        add_default($nl, 'stream_year_last_pdep', 'val'=>2000);
+        add_default($nl, 'pdepmapalgo', 'val'=>$mapalgo);
+        add_default($nl, 'stream_fldfilename_popdens');
+        add_default($nl, 'stream_year_first_popdens', 'val'=>1850);
+        add_default($nl, 'stream_year_last_popdens', 'val'=>1850);
+        add_default($nl, 'popdensmapalgo', 'val'=>$mapalgo);
+        add_default($nl, 'stream_fldfilename_lightng');
+        add_default($nl, 'stream_year_first_lightng', 'val'=>1);
+        add_default($nl, 'stream_year_last_lightng', 'val'=>1);
+        add_default($nl, 'lightngmapalgo', 'val'=>$mapalgo);
+    }
+
     # Inputs the kernels need, defaulting to ELM's files under DIN_LOC_ROOT.
     add_default($nl, 'fparamfile');
     add_default($nl, 'fsnowoptics');
@@ -386,6 +416,12 @@ my $note = "";
 
 # lnd_in
 my @groups = qw(kelm_inparm);
+{
+    my $bgc = $nl->get_value('kelm_use_bgc');
+    if (defined $bgc && $bgc =~ /^\.?t/i) {
+        push @groups, qw(ndepdyn_nml pdepdyn_nml popd_streams light_streams);
+    }
+}
 my $outfile = "./lnd_in";
 $nl->write($outfile, 'groups'=>\@groups, 'note'=>"$note" );
 if ($print>=2) { print "Writing kelm namelist to $outfile $eol"; }

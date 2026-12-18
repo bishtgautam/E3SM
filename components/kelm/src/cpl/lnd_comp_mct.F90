@@ -33,7 +33,8 @@ module lnd_comp_mct
   use kelm_kokkos_interface, only : kELMTimersInitialize
   use kelmHistMod    , only : kelm_hist_set_base_date
   use kelmMod        , only : nlon_g, nlat_g, lonc_g, latc_g, areac_g, maskc_g, fracc_g
-  use kelmMod        , only : inst_name, inst_index, inst_suffix, do_kelm
+  use kelmMod        , only : inst_name, inst_index, inst_suffix, do_kelm, kelm_use_bgc
+  use kelmBgcStreamsMod, only : kelm_bgc_streams_init
   use kelm_cpl_indices, only : kelm_cpl_indices_set
   use kelmForcingMod  , only : kelm_import
   use kelmTimerMod    , only : kelm_timers_on, kelm_t_start, kelm_t_stop
@@ -234,6 +235,23 @@ CONTAINS
     call lnd_SetgsMap_mct( gsMap_lnd )
 
     call lnd_domain_mct( lsize, gsMap_lnd, dom_l )
+
+    ! BGC mode (B7d): ELM's four BGC forcing streams, on the coupler's land
+    ! gsMap and domain. ELM's BGC assumes 365-day years (get_days_per_year
+    ! enters the deposition rates and the annual accumulators), and kELM
+    ! passes dayspyr = 365, so the calendar must be NO_LEAP.
+    if (kelm_use_bgc) then
+       block
+         character(len=CS) :: calendar
+         call seq_timemgr_EClockGetData(EClock, calendar=calendar)
+         if (trim(calendar) /= 'NO_LEAP') then
+            call shr_sys_abort('lnd_init_mct: kELM BGC mode needs the NO_LEAP calendar, not '// &
+                 trim(calendar))
+         end if
+         call kelm_bgc_streams_init('lnd_in'//trim(inst_suffix), logunit_lnd, gsMap_lnd, dom_l, &
+                                    nlon_g, nlat_g, calendar)
+       end block
+    end if
 
     ! Initialize cpl -> kELM attribute vector
     call mct_aVect_init(x2l_l, rList=seq_flds_x2l_fields, lsize=lsize)
