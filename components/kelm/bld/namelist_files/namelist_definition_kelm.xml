@@ -404,4 +404,61 @@ otherwise. With more than one record per file, the time-constant
 PCT_LANDUNIT and PCT_NAT_PFT are written once, without the time dimension.
 </entry>
 
+<entry id="kelm_use_bgc"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+BGC mode: ELM's use_cn with kELM's supported configuration (the CN/CTC
+cascade, RD nutrient competition, CH4, no crop, no FATES). Needs fparamfile
+(ELM's clm_params for the case) and fsoilordercon.
+</entry>
+
+<entry id="fsoilordercon"
+       type="char*256"
+       category="kelm"
+       input_pathname="abs"
+       group="kelm_inparm"
+       valid_values="" >
+Default: none.
+BGC mode: ELM's fsoilordercon, the soil-order parameters (CNP_parameters)
+read for the mineral P transforms and the soil-order mortality rate.
+</entry>
+
+<entry id="spinup_state"
+       type="integer"
+       category="kelm"
+       group="kelm_inparm"
+       valid_values="0,1" >
+Default: 0
+BGC mode: ELM's spinup_state; 1 is accelerated decomposition (AD) spinup.
+</entry>
+
+<entry id="nyears_ad_carbon_only"
+       type="integer"
+       category="kelm"
+       group="kelm_inparm"
+       valid_values="0" >
+Default: 0
+BGC mode: ELM's nyears_ad_carbon_only. Only 0 is supported.
+</entry>
+
+<entry id="spinup_mortality_factor"
+       type="real"
+       category="kelm"
+       group="kelm_inparm" >
+Default: 1.0
+BGC mode: ELM's spinup_mortality_factor (gap and fire mortality scale in AD spinup).
+</entry>
+
+<entry id="kelm_bgc_params_dump"
+       type="char*256"
+       category="kelm"
+       group="kelm_inparm" >
+Default: none.
+BGC mode: if set, the root rank writes every BGC parameter it sends to the
+library, one per line, to this file (in the run directory) for
+tools/check_bgc_params.py to compare with instrumented ELM's.
+</entry>
+
 </namelist_definition>

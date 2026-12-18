@@ -39,13 +39,14 @@ module kelmMod
   use kelmInitCheckMod   , only : kelm_write_init_snapshot
   use kelmForcingMod , only : kelm_forcing_init, kelm_forcing_clean
 
+  use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
                                       kELMStepInputs, kELMRunStep, kELMRunStepFailedKernel, &
                                       kELMSetGroundHeatFluxSb, &
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
-                                      kELMComputeForcingDerived, kELMAllocateCells
+                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
   use kelmPftconMod         , only : kelm_read_pftcon, kelm_pftcon_clean, pftcon_read
@@ -244,6 +245,16 @@ module kelmMod
   ! PFT parameter file (ELM's clm_params). Required: the kernels, all of which
   ! always run, read their PFT parameters from it.
   character(len=256), public :: fparamfile = ' '
+  ! BGC mode (B7): ELM's use_cn with the supported configuration (CTC
+  ! cascade, RD competition, CH4, no crop, no FATES). The parameters ELM
+  ! reads into elm_varctl that kELM's BGC needs (kelmBgcParamsMod holds
+  ! the rest at ELM's defaults).
+  logical, public :: kelm_use_bgc = .false.
+  character(len=256), public :: fsoilordercon = ' '      ! ELM: elm_varctl fsoilordercon
+  integer, public :: spinup_state = 0                     ! ELM: elm_varctl spinup_state (1: AD)
+  integer, public :: nyears_ad_carbon_only = 0            ! ELM: elm_varctl (only 0 supported)
+  real(r8), public :: spinup_mortality_factor = 1._r8     ! ELM: elm_varctl
+  character(len=256), public :: kelm_bgc_params_dump = ' ' ! every BGC parameter sent, for tools/check_bgc_params.py
   ! History output. Additions/overrides BEYOND the C++-side default field
   ! list (RegisterHistoryField's default_active) -- empty means just the
   ! defaults. See kelmHistMod.
@@ -333,7 +344,9 @@ contains
                             kelm_kernel_reports, use_top_solar_rad, use_finetop_rad, &
                             albice, use_modified_infil, run_zero_weight_urban, kelm_hist_off, &
                             use_surfdata_soil_albedo, use_single_pft, &
-                            kelm_hist_empty_htapes, kelm_hist_nhtfrq, kelm_hist_mfilt
+                            kelm_hist_empty_htapes, kelm_hist_nhtfrq, kelm_hist_mfilt, &
+                            kelm_use_bgc, fsoilordercon, spinup_state, nyears_ad_carbon_only, &
+                            spinup_mortality_factor, kelm_bgc_params_dump
 
     ! defaults
     do_kelm   = .true.
@@ -365,6 +378,12 @@ contains
     kelm_hist_nhtfrq     = 0
     kelm_hist_mfilt      = 1
     kelm_timer_level     = 0
+    kelm_use_bgc         = .false.
+    fsoilordercon        = ' '
+    spinup_state         = 0
+    nyears_ad_carbon_only = 0
+    spinup_mortality_factor = 1._r8
+    kelm_bgc_params_dump = ' '
 
     nlfilename = "lnd_in" // trim(inst_suffix)
 
@@ -430,6 +449,23 @@ contains
     call mpi_bcast (kelm_hist_empty_htapes, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_hist_nhtfrq      , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_hist_mfilt       , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_use_bgc          , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (fsoilordercon, len(fsoilordercon), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    call mpi_bcast (spinup_state          , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call mpi_bcast (nyears_ad_carbon_only , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call mpi_bcast (spinup_mortality_factor, 1, MPI_REAL8 , 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_bgc_params_dump, len(kelm_bgc_params_dump), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    if (kelm_use_bgc) then
+       ! The supported BGC configuration only (BGC plan §1.1a): abort otherwise.
+       if (spinup_state /= 0 .and. spinup_state /= 1) &
+          call shr_sys_abort(subname//' ERROR: spinup_state must be 0 or 1 (ELM spinup_state 2 is not supported)')
+       if (nyears_ad_carbon_only /= 0) &
+          call shr_sys_abort(subname//' ERROR: nyears_ad_carbon_only must be 0 in kELM BGC mode')
+       if (len_trim(fsoilordercon) == 0 .or. len_trim(fparamfile) == 0) &
+          call shr_sys_abort(subname//' ERROR: kelm_use_bgc needs fparamfile and fsoilordercon')
+       if (use_single_pft) &
+          call shr_sys_abort(subname//' ERROR: kelm_use_bgc does not support use_single_pft')
+    end if
     if (use_top_solar_rad .and. use_finetop_rad) then
        call shr_sys_abort(subname//' ERROR: use_finetop_rad and use_top_solar_rad '// &
             'cannot both be true (as in ELM)')
@@ -463,6 +499,14 @@ contains
        write(logunit,*) '   kelm_hist_nhtfrq     = ', kelm_hist_nhtfrq
        write(logunit,*) '   kelm_hist_mfilt      = ', kelm_hist_mfilt
        write(logunit,*) '   kelm_timer_level     = ', kelm_timer_level
+       write(logunit,*) '   kelm_use_bgc         = ', kelm_use_bgc
+       if (kelm_use_bgc) then
+          write(logunit,*) '   fsoilordercon        = ', trim(fsoilordercon)
+          write(logunit,*) '   spinup_state         = ', spinup_state
+          write(logunit,*) '   nyears_ad_carbon_only = ', nyears_ad_carbon_only
+          write(logunit,*) '   spinup_mortality_factor = ', spinup_mortality_factor
+          write(logunit,*) '   kelm_bgc_params_dump = ', trim(kelm_bgc_params_dump)
+       end if
        call shr_sys_flush(logunit)
     end if
 
@@ -675,6 +719,14 @@ contains
     ! every surface reads, before any surface is seeded.
     call kELMAllocateCells(kelm_state, num_cells_owned, ierr_kelm)
     if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateCells failed')
+    ! BGC mode: the BGC containers over the natural columns and patches, with
+    ! ELM's extents for the supported configuration (use_vertsoilc:
+    ! nlevdecomp = nlevsoi = 10, nlevdecomp_full = nlevgrnd = 15; the CN
+    ! cascade's 8 pools and 9 transitions). Before history registers fields.
+    if (kelm_use_bgc) then
+       call kELMAllocateBgc(kelm_state, 10, 15, 8, 9, ierr_kelm)
+       if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateBgc failed')
+    end if
 
     write(logunit,*) subname,'rank ',iam,' created kELM object: natural ', &
                      n_nat_col,' columns ',n_nat_patch,' patches, urban ', &
@@ -776,6 +828,17 @@ contains
           call kelm_read_pftcon(logunit, fparamfile)
           call kelm_kokkos_seed_pftpar(kelm_state, logunit)
           call kelm_root_init(logunit)
+       end if
+
+       ! BGC parameters (B7c): after the soil grid (zsoi) and the PFT table.
+       if (kelm_use_bgc) then
+          block
+            type(kelm_bgc_settings_t) :: bgc_set
+            bgc_set%spinup_state = spinup_state
+            bgc_set%spinup_mortality_factor = spinup_mortality_factor
+            call kelm_bgc_params_push(kelm_state, logunit, fparamfile, fsoilordercon, bgc_set, &
+                                      kelm_bgc_params_dump)
+          end block
        end if
 
        ! Photosynthesis. Needs the PFT parameters, and needs SurfaceAlbedo to
