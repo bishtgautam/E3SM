@@ -240,7 +240,10 @@ def read_ts0(path, tag='bgc_s0', want=0):
                     n *= s
                 sz, fmt = 8, 'd'
             if ts == want and lab.startswith(tag + ':'):
-                out[lab[len(tag) + 1:]] = (shape, list(struct.unpack(e + fmt * n, f.read(sz * n))))
+                key = lab[len(tag) + 1:]
+                if key.startswith('energyflux%'):  # the recorder's short label
+                    key = key.replace('energyflux%', 'energyflux_vars%', 1) + '_patch'
+                out[key] = (shape, list(struct.unpack(e + fmt * n, f.read(sz * n))))
             else:
                 f.seek(sz * n, 1)
             if ts > want:

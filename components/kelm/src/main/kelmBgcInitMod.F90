@@ -108,7 +108,7 @@ module kelmBgcInitMod
   ! The cold start (kelm_bgc_cold_start) sets every field of the finidat map
   ! to 0 except these. spval is ELM's "not set yet" mark: the CH4, fire and
   ! phenology code test for it on the first step.
-  integer, parameter :: ncs = 34
+  integer, parameter :: ncs = 35
   integer :: ncs_i   ! implied do below
   character(len=48), parameter :: cs_field(ncs) = [character(len=48) :: &
        'bgcpatch:cf.tempavg_agnpp',                 & ! VegetationDataType veg_cf: allocated spval
@@ -121,6 +121,7 @@ module kelmBgcInitMod
        'bgcpatch:pf.base.plant_alloc',              &
        'bgcpatch:pf.nutrient.plant_demand',         &
        'bgcpatch:pf.nutrient.avail_retrans',        &
+       'bgcpatch:biophys.btran2',                   & ! EnergyFluxType: spval until the canopy runs
        'bgccol:cs.base.endb',                       & ! col_cs, col_cf, col_nf: allocated spval
        'bgccol:cf.t_scalar',                        &
        'bgccol:cf.lag_npp',                         &
@@ -145,7 +146,7 @@ module kelmBgcInitMod
        'bgcpatch:cnstate.burndate',                 & ! CNStateType: allocated ispval
        'bgccol:ch4.sat.o2_decomp_depth',            & ! spval on nlevsoi layers, 0 below
        'bgccol:ch4.unsat.o2_decomp_depth' ]
-  real(r8), parameter :: cs_value(ncs) = [ (spval, ncs_i = 1, 25), 1._r8, 1._r8, 1._r8, 1._r8, &
+  real(r8), parameter :: cs_value(ncs) = [ (spval, ncs_i = 1, 26), 1._r8, 1._r8, 1._r8, 1._r8, &
        280._r8, 280._r8, -9999._r8, spval, spval ]
 
 contains
