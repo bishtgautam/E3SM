@@ -130,6 +130,7 @@ module kelmKokkosStateMod
                                kELMSetFtdd, kELMSetFtid, kELMSetFtii, &
                                kELMSetSnicarOptics, kELMSetSnowAgeTables, &
                                kELMSetSnicarAerosolOptics, &
+                               kELMSetSnicarBcEnhancement, kELMSetModalAer, &
                                kELMSetMssBcphi, kELMSetMssBcpho, kELMSetMssOcphi, kELMSetMssOcpho, &
                                kELMSetMssDst1, kELMSetMssDst2, kELMSetMssDst3, kELMSetMssDst4, &
                                kELMSetWa, kELMSetZwt, &
@@ -201,6 +202,7 @@ module kelmKokkosStateMod
   public :: kelm_kokkos_push_forcing
   public :: kelm_kokkos_push_root_statics
   public :: kelm_kokkos_push_snicar_tables
+  public :: kelm_kokkos_set_modal_aer
   public :: kelm_kokkos_push_finidat
   public :: kelm_kokkos_reseed_finidat_snow
   public :: kelm_kokkos_verify_maps
@@ -1847,7 +1849,7 @@ contains
                                ss_alb_drc, asm_prm_drc, ext_cff_drc, &
                                ss_alb_dfs, asm_prm_dfs, ext_cff_dfs, &
                                snowage_tau, snowage_kappa, snowage_drdt0, &
-                               ss_alb_aer, asm_prm_aer, ext_cff_aer
+                               ss_alb_aer, asm_prm_aer, ext_cff_aer, bcint_enh
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
@@ -1866,6 +1868,12 @@ contains
     call kELMSetSnicarAerosolOptics(elm, ss_alb_aer, asm_prm_aer, ext_cff_aer, ierr)
     call check(ierr, subname, 'SnicarAerosolOptics')
 
+    ! Read only with kelm_modal_aer; the device table is 1 otherwise.
+    if (allocated(bcint_enh)) then
+       call kELMSetSnicarBcEnhancement(elm, bcint_enh, ierr)
+       call check(ierr, subname, 'SnicarBcEnhancement')
+    end if
+
     call kELMSetSnowAgeTables(elm, snowage_tau, snowage_kappa, &
                                snowage_drdt0, ierr)
     call check(ierr, subname, 'SnowAgeTables')
@@ -1876,6 +1884,26 @@ contains
     end if
 
   end subroutine kelm_kokkos_push_snicar_tables
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_set_modal_aer(elm, modal_aer, logunit)
+    !
+    ! !DESCRIPTION:
+    ! ELM's MODAL_AER treatment of BC and OC in snow (kelm_modal_aer).
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    logical, intent(in) :: modal_aer
+    integer, intent(in) :: logunit
+    integer :: ierr
+    character(len=*), parameter :: subname = '(kelm_kokkos_set_modal_aer) '
+
+    call kELMSetModalAer(elm, modal_aer, ierr)
+    call check(ierr, subname, 'ModalAer')
+    if (masterproc) write(logunit,*) subname,'BC and OC in snow: ', &
+         trim(merge('MODAL_AER', 'bulk     ', modal_aer))
+
+  end subroutine kelm_kokkos_set_modal_aer
 
 
   !-----------------------------------------------------------------------

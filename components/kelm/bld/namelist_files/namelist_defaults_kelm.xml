@@ -30,6 +30,7 @@ attributes to express the dependency.
 <albice>0.60,0.40</albice>
 <use_top_solar_rad>.false.</use_top_solar_rad>
 <use_finetop_rad>.false.</use_finetop_rad>
+<kelm_modal_aer>.false.</kelm_modal_aer>
 <use_modified_infil>.false.</use_modified_infil>
 <use_surfdata_soil_albedo>.false.</use_surfdata_soil_albedo>
 <use_single_pft>.false.</use_single_pft>

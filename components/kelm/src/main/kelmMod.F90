@@ -108,6 +108,7 @@ module kelmMod
                                       kelm_push_monthly_phenology, &
                                       kelm_kokkos_push_root_statics, &
                                       kelm_kokkos_push_snicar_tables, &
+                                      kelm_kokkos_set_modal_aer, &
                                       kelm_kokkos_push_finidat, &
                                       kelm_kokkos_reseed_finidat_snow, &
                                       kelm_kokkos_verify_maps, &
@@ -239,6 +240,9 @@ module kelmMod
   ! SKY_VIEW_FACTOR, TERRAIN_CONFIG_FACTOR and HORIZON_ANGLE_DEG
   ! (ndir_horizon_angle = 8). Exclusive with use_top_solar_rad, as in ELM.
   logical           , public :: use_finetop_rad      = .false.
+  ! ELM's MODAL_AER treatment of BC and OC in snow, a compile-time flag there:
+  ! defined for its BGC compsets, not for SP.
+  logical           , public :: kelm_modal_aer       = .false.
   ! Modified infiltration, ELM's switch of the same name (SoilHydrologyMod).
   logical           , public :: use_modified_infil   = .false.
   ! Soil albedos from fsurdat (ALBSAT_VIS/NIR, ALBDRY_VIS/NIR) instead of the
@@ -357,7 +361,8 @@ contains
                             use_surfdata_soil_albedo, use_single_pft, &
                             kelm_hist_empty_htapes, kelm_hist_nhtfrq, kelm_hist_mfilt, &
                             kelm_use_bgc, fsoilordercon, spinup_state, nyears_ad_carbon_only, &
-                            spinup_mortality_factor, kelm_bgc_params_dump
+                            spinup_mortality_factor, kelm_bgc_params_dump, &
+                            kelm_modal_aer
 
     ! defaults
     do_kelm   = .true.
@@ -373,6 +378,7 @@ contains
     kelm_kernel_reports  = .false.
     use_top_solar_rad    = .false.
     use_finetop_rad      = .false.
+    kelm_modal_aer       = .false.
     use_modified_infil   = .false.
     use_surfdata_soil_albedo = .false.
     kelm_hist_off        = .false.
@@ -447,6 +453,7 @@ contains
     call mpi_bcast (kelm_timer_level      , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
     call mpi_bcast (use_top_solar_rad     , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (use_finetop_rad       , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_modal_aer        , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (use_modified_infil    , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (use_surfdata_soil_albedo, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (run_zero_weight_urban , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
@@ -497,6 +504,7 @@ contains
        write(logunit,*) '   kelm_do_photosynthesis = ', kelm_do_photosynthesis
        write(logunit,*) '   use_top_solar_rad      = ', use_top_solar_rad
        write(logunit,*) '   use_finetop_rad        = ', use_finetop_rad
+       write(logunit,*) '   kelm_modal_aer         = ', kelm_modal_aer
        write(logunit,*) '   use_modified_infil     = ', use_modified_infil
        write(logunit,*) '   use_surfdata_soil_albedo = ', use_surfdata_soil_albedo
        write(logunit,*) '   run_zero_weight_urban  = ', run_zero_weight_urban
@@ -822,12 +830,14 @@ contains
        ! exist. albice is kelm_inparm's (default: ELM's lnd_in default).
        call kelm_glacier_init(kelm_state, logunit, lake_built, urban_built, albice)
 
+       call kelm_kokkos_set_modal_aer(kelm_state, kelm_modal_aer, logunit)
+
        ! SNICAR lookup tables. Pushed once; nothing crosses per step. Both
        ! files must be given -- with either blank, snow albedo stays at the
        ! cold-start constant and SnowAge_grain is a no-op, which is how kELM
        ! behaved before SNICAR was ported.
        if (len_trim(fsnowoptics) > 0 .and. len_trim(fsnowaging) > 0) then
-          call kelm_snicar_read(fsnowoptics, fsnowaging, logunit)
+          call kelm_snicar_read(fsnowoptics, fsnowaging, logunit, kelm_modal_aer)
           call kelm_kokkos_push_snicar_tables(kelm_state, logunit)
        else if (masterproc) then
           write(logunit,*) '(kelm_init) SNICAR tables not given; snow albedo '// &

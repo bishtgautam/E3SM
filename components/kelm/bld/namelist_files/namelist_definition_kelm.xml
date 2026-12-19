@@ -155,6 +155,19 @@ ASPECT_DEG, SKY_VIEW_FACTOR, TERRAIN_CONFIG_FACTOR and HORIZON_ANGLE_DEG
 (ndir_horizon_angle = 8). Cannot be combined with use_top_solar_rad.
 </entry>
 
+<entry id="kelm_modal_aer"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+If .true., treat black and organic carbon in snow as ELM does when built with
+MODAL_AER: which deposition fluxes land inside the ice grains, carbon left
+outside them by sublimation, the mass-weighted grain radius when snow layers
+divide, and black carbon optics by particle and grain size. ELM defines
+MODAL_AER for its BGC compsets and not for SP. Written to lnd_in only when
+user_nl_kelm sets it.
+</entry>
+
 <entry id="use_modified_infil"
        type="logical"
        category="kelm"
