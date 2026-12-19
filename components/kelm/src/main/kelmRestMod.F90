@@ -427,7 +427,7 @@ contains
     ! cell, for a continue run's export at init: the state itself is read
     ! later, at the top of the first kelm_run. found is false for a restart
     ! written before the table existed. A table narrower than NL2A (written
-    ! before the dust fields, which come last) fills its own fields; the rest
+    ! before the dust fields or NEE, which come last) fills its own fields; the rest
     ! stay 0. Collective.
     !
     type(kELMType) , intent(in)  :: elm

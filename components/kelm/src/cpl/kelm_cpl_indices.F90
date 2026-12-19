@@ -90,6 +90,7 @@ module kelm_cpl_indices
   integer, public :: index_l2x_Fall_flxdst2 = 0
   integer, public :: index_l2x_Fall_flxdst3 = 0
   integer, public :: index_l2x_Fall_flxdst4 = 0
+  integer, public :: index_l2x_Fall_fco2_lnd = 0 ! net CO2 flux (kgCO2/m2/s); 0 if not configured
   integer, public :: index_l2x_Flrl_wslake  = 0  ! lake water storage change (kg/m2/s)
   ! ---- lnd -> rof ----
   integer, public :: index_l2x_Flrl_rofsur  = 0  ! surface runoff (kg/m2/s)
@@ -176,6 +177,8 @@ contains
     call setx(l2x, 'Fall_flxdst2', index_l2x_Fall_flxdst2)
     call setx(l2x, 'Fall_flxdst3', index_l2x_Fall_flxdst3)
     call setx(l2x, 'Fall_flxdst4', index_l2x_Fall_flxdst4)
+    ! Optional, as in ELM: there only with flds_co2b, flds_co2c or flds_co2_dmsa.
+    index_l2x_Fall_fco2_lnd = mct_avect_indexra(l2x, 'Fall_fco2_lnd', perrWith='quiet')
     call setx(l2x, 'Flrl_wslake', index_l2x_Flrl_wslake)
 
     ! ---- lnd -> rof ----

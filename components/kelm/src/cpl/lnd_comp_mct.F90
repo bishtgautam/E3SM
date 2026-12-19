@@ -280,7 +280,7 @@ CONTAINS
     ! The export at init, as ELM's lnd_init_mct sends one: the atmosphere's
     ! first radiation step reads these albedos and Sl_t.
     ! A continue/branch run sends the export its restart carries.
-    call kelm_lnd_export_init(kelm_state, num_cells_owned, l2x_l, kelm_use_bgc, logunit_lnd)
+    call kelm_lnd_export_init(kelm_state, num_cells_owned, l2x_l, logunit_lnd)
     if (.not. kelm_restart_load_export(logunit_lnd)) then
        ! Cold start: ELM's veg_ef_init sets every patch's outgoing longwave to
        ! sb * t_grnd**4 before the first lnd2atm reads it (the export's Sl_t

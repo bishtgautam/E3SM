@@ -52,7 +52,11 @@ module kelmLndExportMod
                         L_QGWL = 20, L_QICE = 21, L_COSZEN = 22, &
                         L_FV = 23, L_U10 = 24, &
                         L_FLXDST1 = 25, L_FLXDST2 = 26, L_FLXDST3 = 27, L_FLXDST4 = 28, &
-                        NFIELD = 28
+                        L_NEE = 29, &
+                        NFIELD = 29
+
+  ! gC to kgCO2, with lnd2atmMod's own atomic masses (12 and 16).
+  real(r8), parameter :: convertgC2kgCO2 = 1.0e-3_r8 * ((12.0_r8 + 2.0_r8*16.0_r8)/12.0_r8)
 
   real(r8), allocatable :: lnd2atm(:,:)   ! (n_kokkos_col, NFIELD), lnd2atm's sign
   integer , allocatable :: cell_of_kcol(:) ! natural column -> local cell (l2x index)
@@ -62,7 +66,7 @@ module kelmLndExportMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_lnd_export_init(elm, num_cells_owned, l2x, use_bgc, logunit)
+  subroutine kelm_lnd_export_init(elm, num_cells_owned, l2x, logunit)
     !
     ! Hand the library its own copy of the natural patch map (naturalCol's
     ! arrives on the device only at the first step, and the coupler takes an
@@ -73,7 +77,6 @@ contains
     type(kELMType) , intent(in) :: elm
     integer        , intent(in) :: num_cells_owned
     type(mct_aVect), intent(in) :: l2x
-    logical        , intent(in) :: use_bgc
     integer        , intent(in) :: logunit
 
     integer :: kc, kp, c, cprev, g, ierr
@@ -94,9 +97,6 @@ contains
     call refuse(l2x, 'Fall_methane')
     call refuse(l2x, 'Sl_soilw')
     call refuse(l2x, 'Flrl_rofmud')
-    ! ELM sends -NEE here under use_cn and 0 in SP (lnd2atmMod). kELM has NEE
-    ! in BGC mode but does not export it yet, so a 0 would be wrong.
-    if (use_bgc) call refuse(l2x, 'Fall_fco2_lnd')
 
     ! Wetland and crop are not supported (owner, 2026-11-11 and 2026-11-22):
     ! every cell's natural + lake + urban + glacier weight must be 1, or the
@@ -144,9 +144,9 @@ contains
        write(logunit,*) subname,'l2x fields filled: Sl_t Sl_snowh Sl_avsdr Sl_anidr Sl_avsdf ', &
             'Sl_anidf Sl_tref Sl_qref Sl_ram1 Sl_fv Sl_u10 Fall_taux Fall_tauy Fall_lat Fall_sen Fall_lwup ', &
             'Fall_evap Fall_swnet Flrl_rofsur Flrl_rofsub Flrl_rofgwl Flrl_rofi coszen_str ', &
-            'Fall_flxdst1..4'
-       write(logunit,*) subname,'l2x fields zero, as ELM sends them without irrigation (Fall_fco2_lnd: in SP): ', &
-            'Flrl_wslake Flrl_demand Flrl_rofdto Fall_fco2_lnd Flrl_inundinf'
+            'Fall_flxdst1..4; Fall_fco2_lnd where configured (0 in SP, as ELM)'
+       write(logunit,*) subname,'l2x fields zero, as ELM sends them without irrigation: ', &
+            'Flrl_wslake Flrl_demand Flrl_rofdto Flrl_inundinf'
        write(logunit,*) subname,'l2x fields zero, NOT PRODUCED by kELM: ', &
             'Sl_u10withgusts (not supported); Flrl_Tqsur Flrl_Tqsub (not yet)'
        call shr_sys_flush(logunit)
@@ -216,6 +216,9 @@ contains
        l2x(index_l2x_Fall_flxdst2,i) = -lnd2atm(kc,L_FLXDST2)
        l2x(index_l2x_Fall_flxdst3,i) = -lnd2atm(kc,L_FLXDST3)
        l2x(index_l2x_Fall_flxdst4,i) = -lnd2atm(kc,L_FLXDST4)
+       ! ELM: lnd2atm's nee_grc (gC to kgCO2), then lnd_export's sign
+       if (index_l2x_Fall_fco2_lnd > 0) &
+            l2x(index_l2x_Fall_fco2_lnd,i) = -(lnd2atm(kc,L_NEE)*convertgC2kgCO2)
     end do
 
     ! A missing value reaching the coupler is a bug in the rules above.
