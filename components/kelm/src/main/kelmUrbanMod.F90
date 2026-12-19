@@ -664,9 +664,8 @@ contains
     !
     ! Overwrite the urban cold start with an ELM restart's urban state
     ! (kelmFinidatMod), for the identical-IC probe (plan U8). Each packed
-    ! 5k+s entry is gathered from its subgrid column (landunit_columns), so,
-    ! like the natural push, this assumes one rank: the file is global and
-    ! the subgrid indices are local.
+    ! 5k+s entry is gathered from its subgrid column (landunit_columns), from
+    ! arrays kelm_finidat_read has put in this rank's order.
     !
     !   landunit   taf, qaf; the absorbed solar per surface (sabs_*), which
     !              UrbanRadiation reads before the step's UrbanAlbedo

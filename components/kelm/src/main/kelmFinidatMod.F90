@@ -24,8 +24,7 @@ module kelmFinidatMod
   !   - either probe vs ELM's CONTINUOUS run: align on FORCING (offset 2832
   !     for this file), never on state, or every field reads ~10% off for free.
   !
-  ! READ-ONLY, DELIBERATELY. kELM does not write restarts. This is a
-  ! debugging instrument, not restart capability; do not mistake it for one.
+  ! READ-ONLY: this reads ELM's restarts. kELM's own are kelmRestMod's.
   !
   ! NETCDF DIMENSION ORDER. A CDL declaration H2OSOI_LIQ(column, levtot) means
   ! levtot varies FASTEST in memory, so the matching Fortran array is
@@ -38,6 +37,15 @@ module kelmFinidatMod
   ! kELM's `_sno` arrays are H7 (slot 0 soil-adjacent). The setters flip on
   ! the way in, so everything here stays in the file's own ordering.
   !
+  ! WHERE AN ENTITY IS ON THE FILE. ELM writes cell-major: cells by ascending
+  ! grid index, then this cell's landunits (columns, patches) in their local
+  ! order (decompInit_glcp's gindex). kELM's local order is landunit-type
+  ! major over this rank's round-robin cells, but the same within a cell, so
+  ! the position is (global cell ordinal, occurrence within the cell) -- the
+  ! rule kelmRestMod's build_kindmap uses. Every rank reads the whole variable
+  ! and keeps its own entries; the fi_* arrays are in local order. The map is
+  ! checked against the file's coordinates and types (check_map).
+  !
   ! WHAT IS NOT SEEDED, AND WHY IT IS SAFE. frac_iceold and do_capsnow are not
   ! in the restart; ELM recomputes both before first use each step. Anything
   ! else absent is a hole in the premise. There is NO automated guard for
@@ -48,13 +56,14 @@ module kelmFinidatMod
 
   use shr_kind_mod  , only : r8 => shr_kind_r8
   use shr_sys_mod   , only : shr_sys_abort, shr_sys_flush
-  use kelmSpmdMod  , only : masterproc
+  use kelmSpmdMod  , only : masterproc, iam, npes, mpicom_lnd
   use kelmIO       , only : io_type, pio_subsystem
   use pio
 
   implicit none
   save
   private
+#include <mpif.h>
 
   integer, parameter :: nlevsno_r = 5
   integer, parameter :: nlevgrnd_r = 15
@@ -108,20 +117,33 @@ module kelmFinidatMod
   real(r8), allocatable, public :: fi_tlai_z(:,:), fi_fsun_z(:,:)
   real(r8), allocatable, public :: fi_vcmaxcintsun(:), fi_vcmaxcintsha(:)
 
+  ! This rank's extents.
   integer, public :: fi_ncol = 0, fi_npft = 0, fi_nlun = 0
 
+  ! Position on the file of this rank's cells, landunits, columns, patches.
+  integer, allocatable, target :: pos_cell(:), pos_lun(:), pos_col(:), pos_pft(:)
+
   public :: kelm_finidat_read
+  public :: kelm_finidat_get       ! one variable of the open file, this rank's entries
   public :: kelm_finidat_apply_soilprop
   public :: kelm_finidat_clean
+
+  interface kelm_finidat_get
+     module procedure read_real1d
+     module procedure read_real2d
+  end interface kelm_finidat_get
 
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_finidat_read(fname, ncol_expect, npft_expect, logunit)
+  subroutine kelm_finidat_read(fname, ncell_global, cell_lat, cell_lon, logunit)
     !
+    use kelmSubgridMod, only : num_columns, num_patches, num_landunits
     implicit none
     character(len=*), intent(in) :: fname
-    integer         , intent(in) :: ncol_expect, npft_expect, logunit
+    integer         , intent(in) :: ncell_global          ! active land cells, all ranks
+    real(r8)        , intent(in) :: cell_lat(:), cell_lon(:)   ! this rank's cells [degrees]
+    integer         , intent(in) :: logunit
     type(file_desc_t) :: ncid
     integer :: status, s
     character(len=*), parameter :: sabs_name(5) = (/ 'roof     ', 'sunwall  ', &
@@ -135,17 +157,11 @@ contains
        call shr_sys_abort(subname//'ERROR: cannot open finidat '//trim(fname))
     end if
 
-    fi_ncol = get_dimlen(ncid, fname, 'column')
-    fi_npft = get_dimlen(ncid, fname, 'pft')
-    fi_nlun = get_dimlen(ncid, fname, 'landunit')
-
-    ! A restart from a different grid would read cleanly and seed nonsense, so
-    ! the shapes are checked rather than assumed.
-    if (fi_ncol /= ncol_expect .or. fi_npft /= npft_expect) then
-       write(logunit,*) subname,'finidat has column=',fi_ncol,' pft=',fi_npft, &
-            ' but kELM has ',ncol_expect,' and ',npft_expect
-       call shr_sys_abort(subname//'ERROR: finidat does not match this configuration')
-    end if
+    fi_ncol = num_columns
+    fi_npft = num_patches
+    fi_nlun = num_landunits
+    call build_map(ncid, fname, ncell_global, size(cell_lat), logunit)
+    call check_map(ncid, fname, cell_lat, cell_lon, logunit)
     call check_dim(ncid, fname, 'levsno',  nlevsno_r)
     call check_dim(ncid, fname, 'levtot',  nlevtot_r)
 
@@ -245,7 +261,7 @@ contains
 
     if (masterproc) then
        write(logunit,*) subname,'read finidat ',trim(fname)
-       write(logunit,*) '    columns = ',fi_ncol,'  patches = ',fi_npft
+       write(logunit,*) '    rank 0 columns = ',fi_ncol,'  patches = ',fi_npft
        write(logunit,*) '    snl(1)  = ',fi_snl(1),'  h2osno(1) = ',fi_h2osno(1)
        write(logunit,*) '    t_grnd(1) = ',fi_t_grnd(1)
        call shr_sys_flush(logunit)
@@ -310,6 +326,7 @@ contains
     if (allocated(fi_vcmaxcintsun))      deallocate(fi_vcmaxcintsun)
     if (allocated(fi_vcmaxcintsha))      deallocate(fi_vcmaxcintsha)
     if (allocated(fi_albi))              deallocate(fi_albi)
+    if (allocated(pos_cell)) deallocate(pos_cell, pos_lun, pos_col, pos_pft)
     finidat_read = .false.
     fi_ncol = 0; fi_npft = 0; fi_nlun = 0
   end subroutine kelm_finidat_clean
@@ -343,19 +360,187 @@ contains
   end subroutine check_dim
 
   !-----------------------------------------------------------------------
+  subroutine build_map(ncid, fname, ncell_global, ncell, logunit)
+    !
+    ! pos_*: this rank's entities on the file (see the module header). Local
+    ! cell g is global ordinal iam+1+(g-1)*npes (kelm_init's round robin).
+    !
+    use kelmSubgridMod, only : lun_gridcell, col_landunit, patch_column
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname
+    integer          , intent(in)    :: ncell_global, ncell, logunit
+    integer :: g, l, c, p
+    integer, allocatable :: cell(:)
+
+    allocate(pos_cell(ncell), pos_lun(fi_nlun), pos_col(fi_ncol), pos_pft(fi_npft))
+    if (get_dimlen(ncid, fname, 'gridcell') /= ncell_global) call mismatch('gridcell', ncell_global)
+    do g = 1, ncell
+       pos_cell(g) = iam + 1 + (g-1)*npes
+    end do
+    allocate(cell(fi_nlun))
+    do l = 1, fi_nlun
+       cell(l) = lun_gridcell(l)
+    end do
+    call positions('landunit', cell, pos_lun)
+    deallocate(cell); allocate(cell(fi_ncol))
+    do c = 1, fi_ncol
+       cell(c) = lun_gridcell(col_landunit(c))
+    end do
+    call positions('column', cell, pos_col)
+    deallocate(cell); allocate(cell(fi_npft))
+    do p = 1, fi_npft
+       cell(p) = lun_gridcell(col_landunit(patch_column(p)))
+    end do
+    call positions('pft', cell, pos_pft)
+
+  contains
+
+    subroutine positions(dimname, cell, pos)
+      character(len=*), intent(in)  :: dimname
+      integer         , intent(in)  :: cell(:)
+      integer         , intent(out) :: pos(:)
+      integer, allocatable :: cnt(:), cntg(:), off(:), occ(:)
+      integer :: e, gg, ierr
+      allocate(cnt(ncell_global), cntg(ncell_global), off(ncell_global), occ(ncell))
+      cnt = 0
+      do e = 1, size(cell)
+         gg = pos_cell(cell(e))
+         cnt(gg) = cnt(gg) + 1
+      end do
+      call mpi_allreduce(cnt, cntg, ncell_global, MPI_INTEGER, MPI_SUM, mpicom_lnd, ierr)
+      ! A restart from another grid would read cleanly and seed nonsense.
+      if (get_dimlen(ncid, fname, dimname) /= sum(cntg)) call mismatch(dimname, sum(cntg))
+      off(1) = 0
+      do gg = 2, ncell_global
+         off(gg) = off(gg-1) + cntg(gg-1)
+      end do
+      occ = 0
+      do e = 1, size(cell)
+         occ(cell(e)) = occ(cell(e)) + 1
+         pos(e) = off(pos_cell(cell(e))) + occ(cell(e))
+      end do
+    end subroutine positions
+
+    subroutine mismatch(dimname, have)
+      character(len=*), intent(in) :: dimname
+      integer         , intent(in) :: have
+      write(logunit,*) '(kelm_finidat_read) ',trim(fname),' has ',trim(dimname),' = ', &
+           get_dimlen(ncid, fname, dimname),' but kELM has ',have
+      call shr_sys_flush(logunit)
+      call shr_sys_abort('(kelm_finidat_read) ERROR: finidat does not match this configuration')
+    end subroutine mismatch
+
+  end subroutine build_map
+
+  !-----------------------------------------------------------------------
+  subroutine check_map(ncid, fname, cell_lat, cell_lon, logunit)
+    !
+    ! The file's own coordinates and types at the mapped positions must be
+    ! this rank's: equal totals do not catch another grid or order.
+    !
+    use kelmSubgridMod, only : lun_itype, col_landunit, patch_itype, patch_column, istsoil
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname
+    real(r8)         , intent(in)    :: cell_lat(:), cell_lon(:)
+    integer          , intent(in)    :: logunit
+    real(r8), parameter :: tol = 1.e-3_r8      ! [degrees]
+    real(r8) :: lat(size(cell_lat)), lon(size(cell_lon)), d
+    integer :: ilun(fi_nlun), icol(fi_ncol), ipft(fi_npft)
+    integer :: g, l, c, p, nbad
+
+    call read_real1d(ncid, fname, 'grid1d_lat', lat)
+    call read_real1d(ncid, fname, 'grid1d_lon', lon)
+    call read_int1d(ncid, fname, 'land1d_ityplun', ilun)
+    call read_int1d(ncid, fname, 'cols1d_ityplun', icol)
+    call read_int1d(ncid, fname, 'pfts1d_itypveg', ipft)
+    nbad = 0
+    do g = 1, size(lat)
+       d = modulo(lon(g) - cell_lon(g) + 180._r8, 360._r8) - 180._r8
+       if (abs(lat(g) - cell_lat(g)) > tol .or. abs(d) > tol) nbad = nbad + 1
+    end do
+    do l = 1, fi_nlun
+       if (ilun(l) /= lun_itype(l)) nbad = nbad + 1
+    end do
+    do c = 1, fi_ncol
+       if (icol(c) /= lun_itype(col_landunit(c))) nbad = nbad + 1
+    end do
+    do p = 1, fi_npft
+       if (lun_itype(col_landunit(patch_column(p))) /= istsoil) cycle
+       if (ipft(p) /= patch_itype(p)) nbad = nbad + 1
+    end do
+    if (nbad > 0) then
+       write(logunit,*) '(kelm_finidat_read) ',nbad,' cells, landunits, columns or patches of ', &
+            trim(fname),' are not at this grid''s coordinates or of its types'
+       call shr_sys_flush(logunit)
+       call shr_sys_abort('(kelm_finidat_read) ERROR: finidat is from another grid')
+    end if
+  end subroutine check_map
+
+  !-----------------------------------------------------------------------
+  subroutine inquire_var(ncid, fname, varname, varid, pos, nglob)
+    !
+    ! A variable, the positions of this rank's entries along its entity
+    ! dimension (the last one here, the first in netCDF order) and the
+    ! dimension's length. ELM runs with one topounit per cell here.
+    !
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname, varname
+    integer          , intent(out)   :: varid, nglob
+    integer, pointer , intent(out)   :: pos(:)
+    integer :: status, ndims, dimids(8)
+    character(len=64) :: dimname
+    character(len=*), parameter :: subname = '(kelm_finidat_read::inquire_var) '
+    status = pio_inq_varid(ncid, trim(varname), varid)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no '// &
+         trim(varname)//' on '//trim(fname))
+    status = pio_inq_varndims(ncid, varid, ndims)
+    status = pio_inq_vardimid(ncid, varid, dimids(1:ndims))
+    status = pio_inq_dimname(ncid, dimids(ndims), dimname)
+    select case (trim(dimname))
+    case ('gridcell'); pos => pos_cell
+    case ('topounit')
+       if (get_dimlen(ncid, fname, 'topounit') /= get_dimlen(ncid, fname, 'gridcell')) &
+            call shr_sys_abort(subname//'ERROR: one topounit per gridcell expected')
+       pos => pos_cell
+    case ('landunit'); pos => pos_lun
+    case ('column');   pos => pos_col
+    case ('pft');      pos => pos_pft
+    case default
+       call shr_sys_abort(subname//'ERROR: '//trim(varname)//' is on dimension '//trim(dimname))
+    end select
+    nglob = get_dimlen(ncid, fname, trim(dimname))
+  end subroutine inquire_var
+
+  !-----------------------------------------------------------------------
   subroutine read_real1d(ncid, fname, varname, out)
     implicit none
     type(file_desc_t), intent(inout) :: ncid
     character(len=*) , intent(in)    :: fname, varname
     real(r8)         , intent(out)   :: out(:)
-    integer :: varid, status
+    integer :: varid, status, nglob, xtype, i
+    integer , pointer     :: pos(:)
+    integer , allocatable :: iglob(:)
+    real(r8), allocatable :: glob(:)
     character(len=*), parameter :: subname = '(kelm_finidat_read::read_real1d) '
-    status = pio_inq_varid(ncid, trim(varname), varid)
-    if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no '// &
-         trim(varname)//' on '//trim(fname))
-    status = pio_get_var(ncid, varid, out)
+    call inquire_var(ncid, fname, varname, varid, pos, nglob)
+    if (size(out) /= size(pos)) call shr_sys_abort(subname//'ERROR: extent of '//trim(varname))
+    allocate(glob(nglob))
+    status = pio_inq_vartype(ncid, varid, xtype)
+    if (xtype == PIO_int) then
+       allocate(iglob(nglob))
+       status = pio_get_var(ncid, varid, iglob)
+       glob = real(iglob, r8)
+    else
+       status = pio_get_var(ncid, varid, glob)
+    end if
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot read '// &
          trim(varname)//' from '//trim(fname))
+    do i = 1, size(out)
+       out(i) = glob(pos(i))
+    end do
   end subroutine read_real1d
 
   !-----------------------------------------------------------------------
@@ -364,14 +549,19 @@ contains
     type(file_desc_t), intent(inout) :: ncid
     character(len=*) , intent(in)    :: fname, varname
     real(r8)         , intent(out)   :: out(:,:)
-    integer :: varid, status
+    integer :: varid, status, nglob, i
+    integer , pointer     :: pos(:)
+    real(r8), allocatable :: glob(:,:)
     character(len=*), parameter :: subname = '(kelm_finidat_read::read_real2d) '
-    status = pio_inq_varid(ncid, trim(varname), varid)
-    if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no '// &
-         trim(varname)//' on '//trim(fname))
-    status = pio_get_var(ncid, varid, out)
+    call inquire_var(ncid, fname, varname, varid, pos, nglob)
+    if (size(out,2) /= size(pos)) call shr_sys_abort(subname//'ERROR: extent of '//trim(varname))
+    allocate(glob(size(out,1), nglob))
+    status = pio_get_var(ncid, varid, glob)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot read '// &
          trim(varname)//' from '//trim(fname))
+    do i = 1, size(out,2)
+       out(:,i) = glob(:,pos(i))
+    end do
   end subroutine read_real2d
 
   !-----------------------------------------------------------------------
@@ -380,16 +570,20 @@ contains
     type(file_desc_t), intent(inout) :: ncid
     character(len=*) , intent(in)    :: fname, varname
     integer          , intent(out)   :: out(:)
-    integer :: varid, status
+    integer :: varid, status, nglob, i
+    integer, pointer     :: pos(:)
+    integer, allocatable :: glob(:)
     character(len=*), parameter :: subname = '(kelm_finidat_read::read_int1d) '
-    status = pio_inq_varid(ncid, trim(varname), varid)
-    if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no '// &
-         trim(varname)//' on '//trim(fname))
-    status = pio_get_var(ncid, varid, out)
+    call inquire_var(ncid, fname, varname, varid, pos, nglob)
+    if (size(out) /= size(pos)) call shr_sys_abort(subname//'ERROR: extent of '//trim(varname))
+    allocate(glob(nglob))
+    status = pio_get_var(ncid, varid, glob)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot read '// &
          trim(varname)//' from '//trim(fname))
+    do i = 1, size(out)
+       out(i) = glob(pos(i))
+    end do
   end subroutine read_int1d
-
 
   !-----------------------------------------------------------------------
   subroutine kelm_finidat_apply_soilprop(logunit)

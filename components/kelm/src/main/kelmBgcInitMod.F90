@@ -10,13 +10,14 @@ module kelmBgcInitMod
   ! And the BGC state from an ELM restart used as finidat (B7e, owner
   ! decision B-7), by name: kelmBgcFinidatMap.inc pairs each registry field
   ! with ELM's restart variable (generated and checked by value by
-  ! tools/gen_bgc_finidat_map.py). One rank, like kelm_finidat_read: host
-  ! column/patch index = the file's.
+  ! tools/gen_bgc_finidat_map.py). kelm_finidat_get returns this rank's
+  ! columns and patches in host order (kelmFinidatMod's map; call after
+  ! kelm_finidat_read).
   !-----------------------------------------------------------------------
 
   use shr_kind_mod      , only : r8 => shr_kind_r8
   use shr_sys_mod       , only : shr_sys_abort, shr_sys_flush
-  use kelmSpmdMod       , only : masterproc, npes
+  use kelmSpmdMod       , only : masterproc
   use kelmIO            , only : io_type, pio_subsystem
   use pio
   use iso_c_binding     , only : c_ptr, c_int, c_loc
@@ -25,6 +26,7 @@ module kelmBgcInitMod
                                  kELMRestartFieldGet, kELMRestartFieldCount, &
                                  kELMBgcSpinupTransition
   use kelmKokkosStateMod, only : n_kokkos_col, col_of_kcol, n_kokkos_patch, patch_of_kpatch
+  use kelmFinidatMod    , only : fi_ncol, fi_npft, kelm_finidat_get
   use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit, patch_itype
   use kelmSoilPropMod   , only : bd_soi, cellorg_soi, zsoi
   use kelmBgcParamsMod  , only : dcn_rf, dcn_cwd_fcel, dcn_cwd_flig, dcc_initial_cn, dcc_initial_cp, &
@@ -366,15 +368,13 @@ contains
     integer          , allocatable :: map_pool(:)
     real(r8)         , allocatable :: const_value(:)
     type(file_desc_t) :: ncid
-    integer :: status, m, ifld, m1, m2, kind, ierr, file_spinup, varid, k, j, nlev, npool, ncol_f, ntop_f
-    integer :: ngrc_f, dumpu
+    integer :: status, m, ifld, m1, m2, kind, ierr, file_spinup, varid, k, j, nlev, npool, dumpu
     real(r8), allocatable :: buf(:), v1(:), v2(:,:)
     character(len=128) :: got
     character(len=*), parameter :: subname = '(kelm_bgc_apply_finidat) '
 
 #include "kelmBgcFinidatMap.inc"
 
-    if (npes /= 1) call shr_sys_abort(subname//'ERROR: the BGC finidat read is single-rank')
     status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot open '//trim(fname))
 
@@ -383,11 +383,7 @@ contains
     status = pio_inq_varid(ncid, 'spinup_state', varid)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no spinup_state on '//trim(fname))
     status = pio_get_var(ncid, varid, file_spinup)
-    ncol_f = dimlen(ncid, 'column')
-    ntop_f = dimlen(ncid, 'topounit')
-    ngrc_f = dimlen(ncid, 'gridcell')
     nlev = dimlen(ncid, 'levgrnd')
-    if (ntop_f /= ngrc_f) call shr_sys_abort(subname//'ERROR: one topounit per gridcell expected')
 
     do m = 1, nmap
        call field(map_field(m), ifld, m1, m2, kind)
@@ -395,9 +391,9 @@ contains
           ! A pool slice of a (n, nlevdecomp_full, npools) view: buf((i*nlev+j)*npool+k).
           if (m2 == 0 .or. mod(m2, nlev) /= 0) call shr_sys_abort(subname//'ERROR: pool extent '//trim(map_field(m)))
           npool = m2 / nlev
-          allocate(buf(m1*m2), v2(nlev, ncol_f))
+          allocate(buf(m1*m2), v2(nlev, fi_ncol))
           call kELMRestartFieldGet(elm, ifld, buf, size(buf), ierr)
-          call read_2d(ncid, map_var(m), v2)
+          call kelm_finidat_get(ncid, fname, map_var(m), v2)
           do k = 1, m1
              do j = 1, nlev
                 buf(((k-1)*nlev + (j-1))*npool + map_pool(m)) = v2(j, col_of_kcol(k))
@@ -407,8 +403,8 @@ contains
           deallocate(buf, v2)
        else if (m2 > 0) then
           if (kind /= KIND_NATCOL .or. m2 /= nlev) call shr_sys_abort(subname//'ERROR: shape '//trim(map_field(m)))
-          allocate(buf(m1*m2), v2(nlev, ncol_f))
-          call read_2d(ncid, map_var(m), v2)
+          allocate(buf(m1*m2), v2(nlev, fi_ncol))
+          call kelm_finidat_get(ncid, fname, map_var(m), v2)
           do k = 1, m1
              buf((k-1)*m2+1:k*m2) = v2(:, col_of_kcol(k))
           end do
@@ -419,8 +415,8 @@ contains
           if (var_dim(ncid, map_var(m)) == 'topounit') then
              ! An accumulator kept per topounit (one per gridcell): ELM reads
              ! it through the patch's or column's topounit.
-             allocate(v1(ntop_f))
-             call read_1d(ncid, map_var(m), v1)
+             allocate(v1(size(bgc_gdp)))      ! this rank's cells
+             call kelm_finidat_get(ncid, fname, map_var(m), v1)
              do k = 1, m1
                 if (kind == KIND_NATCOL) then
                    buf(k) = v1(lun_gridcell(col_landunit(col_of_kcol(k))))
@@ -430,15 +426,15 @@ contains
              end do
           else if (kind == KIND_NATPATCH) then
              if (m1 /= n_kokkos_patch) call shr_sys_abort(subname//'ERROR: extent '//trim(map_field(m)))
-             allocate(v1(dimlen(ncid, 'pft')))
-             call read_1d(ncid, map_var(m), v1)
+             allocate(v1(fi_npft))
+             call kelm_finidat_get(ncid, fname, map_var(m), v1)
              do k = 1, m1
                 buf(k) = v1(patch_of_kpatch(k))
              end do
           else if (kind == KIND_NATCOL) then
              if (m1 /= n_kokkos_col) call shr_sys_abort(subname//'ERROR: extent '//trim(map_field(m)))
-             allocate(v1(ncol_f))
-             call read_1d(ncid, map_var(m), v1)
+             allocate(v1(fi_ncol))
+             call kelm_finidat_get(ncid, fname, map_var(m), v1)
              do k = 1, m1
                 buf(k) = v1(col_of_kcol(k))
              end do
@@ -781,36 +777,5 @@ contains
     ! netCDF order is the reverse of Fortran's: the first netCDF dim is the last here.
     status = pio_inq_dimname(ncid, dimids(ndims), var_dim)
   end function var_dim
-
-  ! An integer or double record, read as double (ELM's ncd_int flags and counters).
-  subroutine read_1d(ncid, name, out)
-    type(file_desc_t), intent(inout) :: ncid
-    character(len=*) , intent(in)    :: name
-    real(r8)         , intent(out)   :: out(:)
-    integer :: varid, status, xtype
-    integer, allocatable :: iv(:)
-    status = pio_inq_varid(ncid, trim(name), varid)
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_apply_finidat) ERROR: no '//trim(name))
-    status = pio_inq_vartype(ncid, varid, xtype)
-    if (xtype == PIO_int) then
-       allocate(iv(size(out)))
-       status = pio_get_var(ncid, varid, iv)
-       out = real(iv, r8)
-    else
-       status = pio_get_var(ncid, varid, out)
-    end if
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_apply_finidat) ERROR: cannot read '//trim(name))
-  end subroutine read_1d
-
-  subroutine read_2d(ncid, name, out)
-    type(file_desc_t), intent(inout) :: ncid
-    character(len=*) , intent(in)    :: name
-    real(r8)         , intent(out)   :: out(:,:)
-    integer :: varid, status
-    status = pio_inq_varid(ncid, trim(name), varid)
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_apply_finidat) ERROR: no '//trim(name))
-    status = pio_get_var(ncid, varid, out)
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_apply_finidat) ERROR: cannot read '//trim(name))
-  end subroutine read_2d
 
 end module kelmBgcInitMod

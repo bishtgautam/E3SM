@@ -450,9 +450,8 @@ contains
     !
     ! Overwrite the glacier cold start with an ELM restart's glacier state
     ! (kelmFinidatMod), for identical-IC probes and runs from ELM initial
-    ! conditions. Each packed column is gathered from its subgrid column, so
-    ! like the natural and urban pushes this assumes one rank (the file is
-    ! global, the subgrid indices local).
+    ! conditions. Each packed column is gathered from its subgrid column, from
+    ! arrays kelm_finidat_read has put in this rank's order.
     !
     !   snow     layers (thickness, temperature, water, grain radius,
     !            aerosol), mass, depth, integrated snow, cover fractions,

@@ -880,7 +880,7 @@ contains
        ! kelm_soil_prop_init above -- it is identical by construction and
        ! pushing it again would only add a way to get it wrong.
        if (len_trim(finidat) > 0) then
-          call kelm_finidat_read(finidat, num_columns, num_patches, logunit)
+          call kelm_finidat_read(finidat, num_cells_global, cell_lat, cell_lon, logunit)
           ! Soil-prop arrays FIRST: the first-step soil kernel init re-pushes
           ! from them, so seeding only the device would be undone one step in.
           call kelm_finidat_apply_soilprop(logunit)
