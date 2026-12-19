@@ -81,6 +81,7 @@ module kelmRestMod
                             kELMRestartFieldGet, kELMRestartFieldSet, &
                             kELMHistoryGetNacs, kELMHistorySetNacs, &
                             kELMRestartFieldClass, kELMRestartPoisonScratch, &
+                            kELMRestartRebuildH2osoiVol, &
                             KELM_RESTART_CLASS_STATE
   use pio
   use iso_c_binding, only : c_int, c_double
@@ -392,6 +393,10 @@ contains
     call layout_end()
 
     call poison_scratch(elm, logunit, subname)
+
+    ! Not on the file: ELM rebuilds it here too (ColumnDataType, flag 'read').
+    call kELMRestartRebuildH2osoiVol(elm, st)
+    if (st /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: RestartRebuildH2osoiVol')
 
     if (branch) then
        nacs = 0
