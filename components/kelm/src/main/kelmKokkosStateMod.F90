@@ -85,6 +85,7 @@ module kelmKokkosStateMod
                                kELMSetUseModifiedInfil, &
                                kELMSetPatchColumn, &
                                kELMSetElai, kELMSetEsai, kELMSetHtop, &
+                               kELMRestartFieldFind, kELMRestartFieldSet, &
                                kELMSetRootrPatch, kELMSetRootfr, &
                                kELMSetSmpsc, kELMSetSmpso, &
                                kELMSetRootStressTcStress, &
@@ -1905,14 +1906,14 @@ contains
          fi_h2osfc, fi_frac_h2osfc, fi_coszen, fi_wa, fi_zwt, &
          fi_albgrd, fi_albgri, fi_flx_absdv, fi_flx_absdn, &
          fi_flx_absiv, fi_flx_absin, fi_t_veg, fi_h2ocan, fi_fwet, &
-         fi_elai, fi_esai, fi_htop, fi_albd, fi_albi, fi_tlai_z, fi_fsun_z, fi_vcmaxcintsun, fi_vcmaxcintsha, &
+         fi_elai, fi_esai, fi_htop, fi_tlai, fi_tsai, fi_albd, fi_albi, fi_tlai_z, fi_fsun_z, fi_vcmaxcintsun, fi_vcmaxcintsha, &
          fi_mss_bcphi, fi_mss_bcpho, fi_mss_ocphi, fi_mss_ocpho, &
          fi_mss_dst1, fi_mss_dst2, fi_mss_dst3, fi_mss_dst4
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
     logical, intent(in), optional :: bgc   ! BGC mode: the canopy layer from the restart
-    integer :: ierr, nc, np, kc, kp, c, pp, j
+    integer :: ierr, nc, np, kc, kp, c, pp, j, ireg
     integer :: sz_sno(2), sz_soi(2), sz_rad_c(2), sz_rad_p(2), sz_abs(2)
     integer , allocatable :: ib(:), ib_p(:)
     ! One correctly-shaped buffer per array shape. These are passed WHOLE.
@@ -2058,6 +2059,14 @@ contains
     call kELMSetEsai(elm, p1, np, ierr);                    call check(ierr, subname, 'Esai')
     do kp = 1, np; p1(kp) = fi_htop(patch_of_kpatch(kp)); end do
     call kELMSetHtop(elm, p1, np, ierr);                    call check(ierr, subname, 'Htop')
+    ! Total LAI and SAI: the dust vegetation fraction and h0 read them before
+    ! the first doalb step's phenology sets them. No setter, so by name.
+    do kp = 1, np; p1(kp) = fi_tlai(patch_of_kpatch(kp)); end do
+    call kELMRestartFieldFind(elm, 'natpatch:tlai', ireg, ierr);  call check(ierr, subname, 'find tlai')
+    call kELMRestartFieldSet(elm, ireg, p1, np, ierr);       call check(ierr, subname, 'tlai')
+    do kp = 1, np; p1(kp) = fi_tsai(patch_of_kpatch(kp)); end do
+    call kELMRestartFieldFind(elm, 'natpatch:tsai', ireg, ierr);  call check(ierr, subname, 'find tsai')
+    call kELMRestartFieldSet(elm, ireg, p1, np, ierr);       call check(ierr, subname, 'tsai')
 
     ! frac_veg_nosno MUST be recomputed here, after elai/esai have been
     ! replaced by the restart's.

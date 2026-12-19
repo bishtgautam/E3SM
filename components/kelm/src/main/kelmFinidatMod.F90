@@ -109,7 +109,7 @@ module kelmFinidatMod
 
   ! ---- patch state ----
   real(r8), allocatable, public :: fi_t_veg(:), fi_h2ocan(:), fi_fwet(:)
-  real(r8), allocatable, public :: fi_elai(:), fi_esai(:), fi_htop(:)
+  real(r8), allocatable, public :: fi_elai(:), fi_esai(:), fi_htop(:), fi_tlai(:), fi_tsai(:)
   real(r8), allocatable, public :: fi_albd(:,:), fi_albi(:,:)
   ! nlevcan = 1: the canopy layer's LAI and sunlit fraction (SurfaceAlbedo
   ! outputs ELM restarts), read by CanopySunShadeFractions before the first
@@ -192,7 +192,8 @@ contains
     allocate(fi_taf(fi_nlun), fi_qaf(fi_nlun))
     allocate(fi_sabs_dir(2, fi_nlun, 5), fi_sabs_dif(2, fi_nlun, 5))
     allocate(fi_t_veg(fi_npft), fi_h2ocan(fi_npft), fi_fwet(fi_npft), &
-             fi_elai(fi_npft), fi_esai(fi_npft), fi_htop(fi_npft))
+             fi_elai(fi_npft), fi_esai(fi_npft), fi_htop(fi_npft), &
+             fi_tlai(fi_npft), fi_tsai(fi_npft))
     allocate(fi_albd(2, fi_npft), fi_albi(2, fi_npft))
     allocate(fi_tlai_z(1, fi_npft), fi_fsun_z(1, fi_npft))
     allocate(fi_vcmaxcintsun(fi_npft), fi_vcmaxcintsha(fi_npft))
@@ -249,6 +250,8 @@ contains
     call read_real1d(ncid, fname, 'elai'   , fi_elai)
     call read_real1d(ncid, fname, 'esai'   , fi_esai)
     call read_real1d(ncid, fname, 'htop'   , fi_htop)
+    call read_real1d(ncid, fname, 'tlai'   , fi_tlai)
+    call read_real1d(ncid, fname, 'tsai'   , fi_tsai)
     call read_real2d(ncid, fname, 'albd'   , fi_albd)
     call read_real2d(ncid, fname, 'albi'   , fi_albi)
     call read_real2d(ncid, fname, 'tlai_z' , fi_tlai_z)
@@ -320,6 +323,8 @@ contains
     if (allocated(fi_elai))              deallocate(fi_elai)
     if (allocated(fi_esai))              deallocate(fi_esai)
     if (allocated(fi_htop))              deallocate(fi_htop)
+    if (allocated(fi_tlai))              deallocate(fi_tlai)
+    if (allocated(fi_tsai))              deallocate(fi_tsai)
     if (allocated(fi_albd))              deallocate(fi_albd)
     if (allocated(fi_tlai_z))            deallocate(fi_tlai_z)
     if (allocated(fi_fsun_z))            deallocate(fi_fsun_z)

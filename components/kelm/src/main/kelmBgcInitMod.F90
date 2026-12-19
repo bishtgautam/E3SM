@@ -74,7 +74,7 @@ module kelmBgcInitMod
   ! before it writes them (found by tools/check_bgc_finidat.py --tag on the
   ! first step, all 0 or 1 in every ELM recording): the ELM type's InitCold
   ! (or InitAllocate) named after each.
-  integer, parameter :: ncold = 29
+  integer, parameter :: ncold = 30
   character(len=48), parameter :: cold_field(ncold) = [character(len=48) :: &
        'bgcpatch:cf.gpp',                           & ! VegetationDataType veg_cf InitCold
        'bgcpatch:ns.plant_n_buffer',                & ! veg_ns InitCold: 1
@@ -104,10 +104,11 @@ module kelmBgcInitMod
        'bgccol:cnstate.baf_peatf',                  &
        'bgccol:cnstate.fbac',                       &
        'bgccol:cnstate.fbac1',                      &
-       'bgccol:cnstate.farea_burned' ]
+       'bgccol:cnstate.farea_burned',               &
+       'bgccol:ps.sminp_vr' ]                         ! col_ps InitCold: stays 0 below nlevdecomp
   real(r8), parameter :: cold_value(ncold) = [ 0._r8, 1._r8, 0._r8, 0._r8, 0._r8, 0._r8, 1._r8, &
        0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, &
-       0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8 ]
+       0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8 ]
 
   ! The cold start (kelm_bgc_cold_start) sets every field of the finidat map
   ! to 0 except these. spval is ELM's "not set yet" mark: the CH4, fire and
