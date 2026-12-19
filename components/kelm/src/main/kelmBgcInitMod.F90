@@ -24,9 +24,11 @@ module kelmBgcInitMod
                                  kELMRestartFieldInfo, kELMRestartFieldSet, &
                                  kELMRestartFieldGet, kELMRestartFieldCount
   use kelmKokkosStateMod, only : n_kokkos_col, col_of_kcol, n_kokkos_patch, patch_of_kpatch
-  use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit
-  use kelmSoilPropMod   , only : bd_soi, cellorg_soi
-  use kelmBgcParamsMod  , only : dcn_rf, dcn_cwd_fcel, dcn_cwd_flig
+  use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit, patch_itype
+  use kelmSoilPropMod   , only : bd_soi, cellorg_soi, zsoi
+  use kelmBgcParamsMod  , only : dcn_rf, dcn_cwd_fcel, dcn_cwd_flig, dcc_initial_cn, dcc_initial_cp, &
+                                 vp_evergreen, vp_woody, vp_leafcn, vp_leafcp, vp_deadwdcn, &
+                                 vp_deadwdcp, vp_nstor
   use kelmSurfdataMod   , only : bgc_gdp, bgc_peatf, bgc_abm, bgc_soilorder, &
                                  bgc_labp, bgc_secp, bgc_occp, bgc_prip
 
@@ -35,6 +37,7 @@ module kelmBgcInitMod
 
   public :: kelm_bgc_push_surface
   public :: kelm_bgc_apply_finidat
+  public :: kelm_bgc_cold_start
   public :: kelm_bgc_dump_registry
 
   integer, parameter :: KIND_NATCOL = 2, KIND_NATPATCH = 3   ! kELM.h KELM_RESTART_KIND_*
@@ -101,6 +104,49 @@ module kelmBgcInitMod
   real(r8), parameter :: cold_value(ncold) = [ 0._r8, 1._r8, 0._r8, 0._r8, 0._r8, 0._r8, 1._r8, &
        0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, &
        0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8, 0._r8 ]
+
+  ! The cold start (kelm_bgc_cold_start) sets every field of the finidat map
+  ! to 0 except these. spval is ELM's "not set yet" mark: the CH4, fire and
+  ! phenology code test for it on the first step.
+  integer, parameter :: ncs = 34
+  integer :: ncs_i   ! implied do below
+  character(len=48), parameter :: cs_field(ncs) = [character(len=48) :: &
+       'bgcpatch:cf.tempavg_agnpp',                 & ! VegetationDataType veg_cf: allocated spval
+       'bgcpatch:cf.tempavg_bgnpp',                 &
+       'bgcpatch:cf.annavg_agnpp',                  &
+       'bgcpatch:cf.annavg_bgnpp',                  &
+       'bgcpatch:nf.base.plant_alloc',              & ! veg_nf, veg_pf: allocated spval
+       'bgcpatch:nf.nutrient.plant_demand',         &
+       'bgcpatch:nf.nutrient.avail_retrans',        &
+       'bgcpatch:pf.base.plant_alloc',              &
+       'bgcpatch:pf.nutrient.plant_demand',         &
+       'bgcpatch:pf.nutrient.avail_retrans',        &
+       'bgccol:cs.base.endb',                       & ! col_cs, col_cf, col_nf: allocated spval
+       'bgccol:cf.t_scalar',                        &
+       'bgccol:cf.lag_npp',                         &
+       'bgccol:nf.f_nit_vr',                        &
+       'bgccol:nf.pot_f_nit_vr',                    &
+       'bgccol:cnstate.fpg',                        & ! CNStateType: allocated spval
+       'bgccol:cnstate.fpg_p',                      &
+       'bgccol:cnstate.scalaravg',                  &
+       'bgccol:cnstate.lfc',                        &
+       'bgccol:ch4.fsat_bef',                       & ! CH4Mod InitCold: "to detect first time-step"
+       'bgccol:ch4.annsum_counter',                 &
+       'bgccol:ch4.annavg_somhr',                   &
+       'bgccol:ch4.annavg_finrw',                   &
+       'bgccol:ch4.tempavg_somhr',                  & ! CH4Mod: allocated nan, set on the first step
+       'bgccol:ch4.tempavg_finrw',                  &
+       'bgccol:ch4.sat.o2stress',                   & ! CH4Mod InitCold: 1
+       'bgccol:ch4.unsat.o2stress',                 &
+       'bgccol:ch4.layer_sat_lag',                  &
+       'bgcpatch:cnstate.dormant_flag',             & ! CNStateType InitCold: 1
+       'bgcpatch:cnstate.annavg_t2m',               & ! CNStateType InitCold: 280 K
+       'bgccol:cnstate.annavg_t2m',                 &
+       'bgcpatch:cnstate.burndate',                 & ! CNStateType: allocated ispval
+       'bgccol:ch4.sat.o2_decomp_depth',            & ! spval on nlevsoi layers, 0 below
+       'bgccol:ch4.unsat.o2_decomp_depth' ]
+  real(r8), parameter :: cs_value(ncs) = [ (spval, ncs_i = 1, 25), 1._r8, 1._r8, 1._r8, 1._r8, &
+       280._r8, 280._r8, -9999._r8, spval, spval ]
 
 contains
 
@@ -427,6 +473,190 @@ contains
     end subroutine put
 
   end subroutine kelm_bgc_apply_finidat
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_bgc_cold_start(elm, spinup_state, logunit, dump_file)
+    !
+    ! The BGC state of a run without a finidat. ELM: the cold-start blocks of
+    ! veg_cs_init, veg_ns_init, veg_ps_init, veg_cf_init, col_cs_init,
+    ! col_ns_init, col_ps_init, col_cf_init, and InitCold of CNStateType,
+    ! CH4Mod and CanopyStateType, with nu_com = 'RD' and without crops.
+    !
+    ! Every field the finidat read sets is set here, from the same list
+    ! (kelmBgcFinidatMap.inc): 0, cs_field's value, or the seed pools:
+    ! - leaf C: 1 gC/m2 displayed on evergreen PFTs, in storage on the others;
+    ! - dead stem C: 0.1 gC/m2 on woody PFTs (a nonzero roughness length);
+    ! - leaf and dead stem N and P by the PFT's C:N and C:P; the plant N and P
+    !   storage pools 10 and 1 where the PFT has nstor;
+    ! - SOM: initial_stock, 10 gC/m3 in soil4 and 0 elsewhere, in the layers
+    !   above 0.3 m, with N and P by the pool's initial ratios.
+    ! The mineral N and P pools start at 0 and grow from deposition. ELM uses
+    ! the surface dataset's P pools only on leaving AD spinup (col_ps_restart;
+    ! SpinupTransition). The start does not depend on spinup_state.
+    !
+    type(kELMType)  , intent(in) :: elm
+    integer         , intent(in) :: spinup_state
+    integer         , intent(in) :: logunit
+    character(len=*), intent(in) :: dump_file        ! ' ': none
+    integer, parameter :: i_soil4 = 8                ! pools: litr1-3, cwd, soil1-4
+    integer, parameter :: nlevsoi = 10               ! ELM: elm_varpar
+    real(r8), parameter :: initial_stock_soil4 = 10._r8  ! ELM: DecompCascadeCNMod init_decompcascade_cn
+    integer, parameter :: noveg = 0
+    integer :: nmap, nconst
+    character(len=48), allocatable :: map_field(:), const_field(:)
+    character(len=32), allocatable :: map_var(:)
+    integer          , allocatable :: map_pool(:)
+    real(r8)         , allocatable :: const_value(:)
+    real(r8), allocatable :: leaf(:), leaf_st(:), dstem(:), xn(:), xp(:), pool(:)
+    integer :: m, kp, it, nset
+    character(len=*), parameter :: subname = '(kelm_bgc_cold_start) '
+
+#include "kelmBgcFinidatMap.inc"
+
+    do m = 1, ncs
+       if (.not. any(map_field == cs_field(m))) then
+          call shr_sys_abort(subname//'ERROR: not a restarted field '//trim(cs_field(m)))
+       end if
+    end do
+    nset = 0
+    do m = 1, nmap
+       if (m > 1) then
+          if (map_field(m) == map_field(m-1)) cycle   ! pool slices: once per view
+       end if
+       call fill(map_field(m), 0._r8)
+       nset = nset + 1
+    end do
+    do m = 1, nconst
+       call fill(const_field(m), const_value(m))
+    end do
+    do m = 1, ncs
+       call fill(cs_field(m), cs_value(m))
+    end do
+    call zero_below('bgccol:ch4.sat.o2_decomp_depth')
+    call zero_below('bgccol:ch4.unsat.o2_decomp_depth')
+
+    ! ---- vegetation ----
+    allocate(leaf(n_kokkos_patch), leaf_st(n_kokkos_patch), dstem(n_kokkos_patch), &
+             xn(n_kokkos_patch), xp(n_kokkos_patch), pool(n_kokkos_patch))
+    leaf = 0._r8; leaf_st = 0._r8; dstem = 0._r8
+    do kp = 1, n_kokkos_patch
+       it = patch_itype(patch_of_kpatch(kp))
+       if (it > ubound(vp_woody,1)) call shr_sys_abort(subname//'ERROR: PFT beyond the parameter file')
+       if (it /= noveg) then
+          if (vp_evergreen(it) == 1._r8) then
+             leaf(kp) = 1._r8
+          else
+             leaf_st(kp) = 1._r8
+          end if
+       end if
+       if (vp_woody(it) >= 1._r8) dstem(kp) = 0.1_r8
+    end do
+    call set_patch('bgcpatch:cs.base.leaf'        , leaf)
+    call set_patch('bgcpatch:cs.base.leaf_storage', leaf_st)
+    call set_patch('bgcpatch:cs.base.deadstem'    , dstem)
+    call ratio(leaf, vp_leafcn, vp_leafcp)
+    call set_patch('bgcpatch:ns.base.leaf', xn)
+    call set_patch('bgcpatch:ps.base.leaf', xp)
+    call ratio(leaf_st, vp_leafcn, vp_leafcp)
+    call set_patch('bgcpatch:ns.base.leaf_storage', xn)
+    call set_patch('bgcpatch:ps.base.leaf_storage', xp)
+    call ratio(dstem, vp_deadwdcn, vp_deadwdcp)
+    call set_patch('bgcpatch:ns.base.deadstem', xn)
+    call set_patch('bgcpatch:ps.base.deadstem', xp)
+    do kp = 1, n_kokkos_patch
+       pool(kp) = merge(1._r8, 0._r8, vp_nstor(patch_itype(patch_of_kpatch(kp))) > 1.e-6_r8)
+    end do
+    call set_patch('bgcpatch:ns.base.pool', 10._r8*pool)
+    call set_patch('bgcpatch:ps.base.pool', pool)
+    deallocate(leaf, leaf_st, dstem, xn, xp, pool)
+
+    ! ---- soil organic matter ----
+    call set_som('bgccol:cs.base.decomp_pools_vr', initial_stock_soil4)
+    call set_som('bgccol:ns.base.decomp_pools_vr', initial_stock_soil4/dcc_initial_cn(i_soil4))
+    call set_som('bgccol:ps.base.decomp_pools_vr', initial_stock_soil4/dcc_initial_cp(i_soil4))
+
+    if (masterproc) then
+       write(logunit,*) subname,'BGC cold start: ',nset,' fields and ',nconst,' constants on ', &
+            n_kokkos_patch,' patches and ',n_kokkos_col,' columns (spinup_state',spinup_state,')'
+       call shr_sys_flush(logunit)
+    end if
+    ! Validation dump (tools/check_bgc_finidat.py --tag bgc_s0 --state on).
+    if (len_trim(dump_file) > 0) call kelm_bgc_dump_registry(elm, dump_file)
+
+  contains
+
+    subroutine fill(name, val)
+      character(len=*), intent(in) :: name
+      real(r8)        , intent(in) :: val
+      integer :: i, n1, n2, knd, e
+      real(r8), allocatable :: b(:)
+      call find(elm, name, i, n1, n2, knd)
+      allocate(b(n1*max(n2,1)))
+      b = val
+      call kELMRestartFieldSet(elm, i, b, size(b), e)
+      if (e /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(name))
+    end subroutine fill
+
+    ! ELM: CH4Mod InitCold -- layers nlevsoi+1:nlevgrnd are 0 on every column.
+    subroutine zero_below(name)
+      character(len=*), intent(in) :: name
+      integer :: i, n1, n2, knd, e, kc
+      real(r8), allocatable :: b(:)
+      call find(elm, name, i, n1, n2, knd)
+      if (n2 /= bgc_nlevdecomp_full) call shr_sys_abort(subname//'ERROR: extent '//trim(name))
+      allocate(b(n1*n2))
+      b = spval
+      do kc = 1, n1
+         b((kc-1)*n2+nlevsoi+1:kc*n2) = 0._r8
+      end do
+      call kELMRestartFieldSet(elm, i, b, size(b), e)
+      if (e /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(name))
+    end subroutine zero_below
+
+    subroutine set_patch(name, b)
+      character(len=*), intent(in) :: name
+      real(r8)        , intent(in) :: b(:)
+      integer :: i, n1, n2, knd, e
+      call find(elm, name, i, n1, n2, knd)
+      if (n1 /= size(b) .or. n2 /= 0) call shr_sys_abort(subname//'ERROR: extent '//trim(name))
+      call kELMRestartFieldSet(elm, i, b, size(b), e)
+      if (e /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(name))
+    end subroutine set_patch
+
+    ! N and P of a C pool by the PFT's C:N and C:P; 0 where there is no C
+    ! (bare ground's ratios may be 0).
+    subroutine ratio(c, cn, cp)
+      real(r8), intent(in) :: c(:)
+      real(r8), intent(in) :: cn(0:), cp(0:)
+      integer :: k, t
+      xn = 0._r8; xp = 0._r8
+      do k = 1, n_kokkos_patch
+         if (c(k) == 0._r8) cycle
+         t = patch_itype(patch_of_kpatch(k))
+         xn(k) = c(k) / cn(t)
+         xp(k) = c(k) / cp(t)
+      end do
+    end subroutine ratio
+
+    subroutine set_som(name, stock)
+      character(len=*), intent(in) :: name
+      real(r8)        , intent(in) :: stock
+      integer :: i, n1, n2, knd, e, kc, j
+      real(r8), allocatable :: b(:)
+      call find(elm, name, i, n1, n2, knd)
+      if (n2 /= bgc_nlevdecomp_full*bgc_npools) call shr_sys_abort(subname//'ERROR: extent '//trim(name))
+      allocate(b(n1*n2))
+      b = 0._r8
+      do kc = 1, n1
+         do j = 1, bgc_nlevdecomp
+            if (zsoi(j) < 0.3_r8) b(((kc-1)*bgc_nlevdecomp_full + (j-1))*bgc_npools + i_soil4) = stock
+         end do
+      end do
+      call kELMRestartFieldSet(elm, i, b, size(b), e)
+      if (e /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(name))
+    end subroutine set_som
+
+  end subroutine kelm_bgc_cold_start
 
   !-----------------------------------------------------------------------
   ! Every BGC registry field, for tools/check_bgc_finidat.py --tag (on a

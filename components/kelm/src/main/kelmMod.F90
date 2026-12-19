@@ -41,7 +41,8 @@ module kelmMod
 
   use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
   use kelmBgcStreamsMod     , only : kelm_bgc_streams_advance
-  use kelmBgcInitMod        , only : kelm_bgc_push_surface, kelm_bgc_apply_finidat, kelm_bgc_dump_registry, &
+  use kelmBgcInitMod        , only : kelm_bgc_push_surface, kelm_bgc_apply_finidat, kelm_bgc_cold_start, &
+                                      kelm_bgc_dump_registry, &
                                       bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
                                       kELMStepInputs, kELMRestartFieldFind, kELMRestartFieldInfo, kELMRestartFieldGet, kELMRunStep, kELMRunStepFailedKernel, &
@@ -896,6 +897,14 @@ contains
              else
                 call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')
              end if
+          end if
+       else if (kelm_use_bgc) then
+          ! No finidat: ELM's InitCold state. A continue or branch run
+          ! overwrites it from the kELM restart on the first step.
+          if (len_trim(kelm_bgc_params_dump) > 0) then
+             call kelm_bgc_cold_start(kelm_state, spinup_state, logunit, trim(kelm_bgc_params_dump)//'.cold')
+          else
+             call kelm_bgc_cold_start(kelm_state, spinup_state, logunit, ' ')
           end if
        end if
 

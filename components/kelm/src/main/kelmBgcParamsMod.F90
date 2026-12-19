@@ -67,6 +67,13 @@ module kelmBgcParamsMod
   real(r8), public :: dcn_rf(6) = 0._r8
   real(r8), public :: dcn_cwd_fcel = 0._r8, dcn_cwd_flig = 0._r8
 
+  ! What the BGC cold start (kelmBgcInitMod) reads: decomp_cascade_con's
+  ! initial_cn_ratio and initial_cp_ratio for the pools 1:8, and the
+  ! pftvarcon members of veg_cs/ns/ps InitCold, by PFT from 0.
+  real(r8), public :: dcc_initial_cn(8) = 0._r8, dcc_initial_cp(8) = 0._r8
+  real(r8), public, allocatable :: vp_evergreen(:), vp_woody(:), vp_leafcn(:), vp_leafcp(:), &
+                                   vp_deadwdcn(:), vp_deadwdcp(:), vp_nstor(:)
+
   ! ELM: pftvarcon expected_pftnames (the default PFT table, natural PFTs)
   integer, parameter :: n_expected = 17
   character(len=40), parameter :: expected_pftnames(0:n_expected-1) = [character(len=40) :: &
@@ -179,9 +186,10 @@ contains
        cn(k) = getr(ncid, fparamfile, 'cn_s'//char(48+k))
        np(k) = getr(ncid, fparamfile, 'np_s'//char(48+k)//'_new')
     end do
-    call putn(elm, 'dcc%initial_cn_ratio', [0._r8, 90._r8, 90._r8, 90._r8, 500._r8, cn(1), cn(2), cn(3), cn(4)])
-    call putn(elm, 'dcc%initial_cp_ratio', [0._r8, 900._r8, 900._r8, 900._r8, 5000._r8, &
-                                            cn(1)*np(1), cn(2)*np(2), cn(3)*np(3), cn(4)*np(4)])
+    dcc_initial_cn = [90._r8, 90._r8, 90._r8, 500._r8, cn(1), cn(2), cn(3), cn(4)]
+    dcc_initial_cp = [900._r8, 900._r8, 900._r8, 5000._r8, cn(1)*np(1), cn(2)*np(2), cn(3)*np(3), cn(4)*np(4)]
+    call putn(elm, 'dcc%initial_cn_ratio', [0._r8, dcc_initial_cn])
+    call putn(elm, 'dcc%initial_cp_ratio', [0._r8, dcc_initial_cp])
     ! transitions L1S1 L2S2 L3S3 S1S2 S2S3 S3S4 S4(atm) CWDL2 CWDL3
     call putn(elm, 'dcc%cascade_donor_pool', [1._r8, 2._r8, 3._r8, 5._r8, 6._r8, 7._r8, 8._r8, 4._r8, 4._r8])
     call putn(elm, 'dcc%cascade_receiver_pool', [5._r8, 6._r8, 7._r8, 6._r8, 7._r8, 8._r8, 0._r8, 2._r8, 3._r8])
@@ -272,12 +280,21 @@ contains
     do k = 1, n_pft_direct
        call getv(ncid, fparamfile, trim(pft_direct(k)), v)
        call putn(elm, 'vp%'//trim(pft_direct(k)), v)
+       select case (trim(pft_direct(k)))
+       case ('evergreen'); call keep(vp_evergreen, v)
+       case ('leafcn')   ; call keep(vp_leafcn, v)
+       case ('leafcp')   ; call keep(vp_leafcp, v)
+       case ('deadwdcn') ; call keep(vp_deadwdcn, v)
+       case ('deadwdcp') ; call keep(vp_deadwdcp, v)
+       case ('nstor')    ; call keep(vp_nstor, v)
+       end select
     end do
     ! woody: read, then the PFT_DEFAULT branch's trees 1 and shrubs 2
     call getv(ncid, fparamfile, 'woody', woody)
     woody(ndllf_evr_tmp_tree:nbrdlf_dcd_brl_tree) = 1._r8
     woody(nbrdlf_evr_shrub:nbrdlf_dcd_brl_shrub)  = 2._r8
     call putn(elm, 'vp%woody', woody)
+    call keep(vp_woody, woody)
     ! needleleaf, graminoid, climatezone: from the file if there, else
     ! PFT_DEFAULT's (zero, then the named PFTs)
     if (has_var(ncid, 'needleleaf')) then
@@ -385,6 +402,16 @@ contains
     deallocate(v, woody, needle, gram, cz, taper, pftname)
 
   end subroutine kelm_bgc_params_push
+
+  !-----------------------------------------------------------------------
+  ! Keep a PFT table for the cold start, indexed from 0 as patch_itype is.
+  subroutine keep(dst, src)
+    real(r8), allocatable, intent(inout) :: dst(:)
+    real(r8)             , intent(in)    :: src(0:)
+    if (allocated(dst)) deallocate(dst)
+    allocate(dst(0:size(src)-1))
+    dst(:) = src(:)
+  end subroutine keep
 
   !-----------------------------------------------------------------------
   ! Send one name (and write it to the dump).
