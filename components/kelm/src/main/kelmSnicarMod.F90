@@ -56,6 +56,14 @@ module kelmSnicarMod
   ! (band, species) -- see the memory-layout note above.
   integer, parameter, public :: snicar_naer = 8
   real(r8), allocatable, public :: ss_alb_aer(:,:), asm_prm_aer(:,:), ext_cff_aer(:,:)
+  ! MODAL_AER (kelm_modal_aer): absorption enhancement of BC inside ice
+  ! grains, (band, ice grain size), at BC size index 2. Else unallocated.
+  integer, parameter, public :: snicar_nice  = 8
+  integer, parameter         :: snicar_nncl  = 10
+  ! ELM fixes the BC radius at 100 nm: idx = nint(100/50)
+  ! (SnowSnicarMod :: SNICAR_AD_RT, rds_bcint_lcl, idx_bcint_nclrds).
+  integer, parameter         :: idx_bc_nclrds = 2
+  real(r8), allocatable, public :: bcint_enh(:,:)
   ! (density, dTdz, T)
   real(r8), allocatable, public :: snowage_tau(:,:,:), snowage_kappa(:,:,:), &
                                    snowage_drdt0(:,:,:)
@@ -66,11 +74,12 @@ module kelmSnicarMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_snicar_read(fsnowoptics, fsnowaging, logunit)
+  subroutine kelm_snicar_read(fsnowoptics, fsnowaging, logunit, modal_aer)
     !
     implicit none
     character(len=*), intent(in) :: fsnowoptics, fsnowaging
     integer         , intent(in) :: logunit
+    logical         , intent(in) :: modal_aer   ! ELM's MODAL_AER tables for BC
     type(file_desc_t) :: ncid
     integer :: status
     character(len=*), parameter :: subname = '(kelm_snicar_read) '
@@ -105,8 +114,12 @@ contains
     allocate(ss_alb_aer (snicar_nbnd, snicar_naer), &
              asm_prm_aer(snicar_nbnd, snicar_naer), &
              ext_cff_aer(snicar_nbnd, snicar_naer))
-    call read_aerosol(ncid, fsnowoptics, 'bcphil', 1)
-    call read_aerosol(ncid, fsnowoptics, 'bcphob', 2)
+    if (modal_aer) then
+       call read_bc_modal(ncid, fsnowoptics)
+    else
+       call read_aerosol(ncid, fsnowoptics, 'bcphil', 1)
+       call read_aerosol(ncid, fsnowoptics, 'bcphob', 2)
+    end if
     call read_aerosol(ncid, fsnowoptics, 'ocphil', 3)
     call read_aerosol(ncid, fsnowoptics, 'ocphob', 4)
     call read_aerosol(ncid, fsnowoptics, 'dust01', 5)
@@ -139,6 +152,10 @@ contains
        ! rhos=150 kg/m3. Printing the same numbers makes a transposed or
        ! mis-indexed read visible immediately instead of as a wrong albedo
        ! three thousand timesteps later.
+       if (modal_aer) then
+          write(logunit,*) '    MODAL_AER BC tables: enhancement min/max = ', &
+               minval(bcint_enh), maxval(bcint_enh)
+       end if
        write(logunit,*) '    tau  (3,11,9) = ',snowage_tau  (3,11,9)
        write(logunit,*) '    kappa(3,11,9) = ',snowage_kappa(3,11,9)
        write(logunit,*) '    drdt0(3,11,9) = ',snowage_drdt0(3,11,9)
@@ -150,6 +167,7 @@ contains
   !-----------------------------------------------------------------------
   subroutine kelm_snicar_clean()
     implicit none
+    if (allocated(bcint_enh    )) deallocate(bcint_enh)
     if (allocated(ss_alb_aer   )) deallocate(ss_alb_aer)
     if (allocated(asm_prm_aer  )) deallocate(asm_prm_aer)
     if (allocated(ext_cff_aer  )) deallocate(ext_cff_aer)
@@ -210,6 +228,38 @@ contains
     ext_cff_aer(:, idx) = buf
 
   end subroutine read_aerosol
+
+  !-----------------------------------------------------------------------
+  subroutine read_bc_modal(ncid, fname)
+    !
+    ! ELM's MODAL_AER tables for BC (SnowSnicarMod :: SnowOptics_init). Species
+    ! 1 (inside ice grains) and 2 (outside) share the Mie parameters; the
+    ! kernel multiplies species 1's extinction by bcint_enh.
+    !
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname
+    real(r8) :: buf(snicar_nbnd, snicar_nncl)
+    real(r8) :: enh(snicar_nbnd, snicar_nncl, snicar_nice)
+    integer  :: i
+
+    call check_dim(ncid, fname, 'ncl_rds', snicar_nncl)
+    call check_dim(ncid, fname, 'ice_rds', snicar_nice)
+
+    call read_var2d(ncid, fname, 'ss_alb_bc_mam', buf)
+    ss_alb_aer(:, 1) = buf(:, idx_bc_nclrds);  ss_alb_aer(:, 2) = buf(:, idx_bc_nclrds)
+    call read_var2d(ncid, fname, 'asm_prm_bc_mam', buf)
+    asm_prm_aer(:, 1) = buf(:, idx_bc_nclrds); asm_prm_aer(:, 2) = buf(:, idx_bc_nclrds)
+    call read_var2d(ncid, fname, 'ext_cff_mss_bc_mam', buf)
+    ext_cff_aer(:, 1) = buf(:, idx_bc_nclrds); ext_cff_aer(:, 2) = buf(:, idx_bc_nclrds)
+
+    allocate(bcint_enh(snicar_nbnd, snicar_nice))
+    call read_var3d(ncid, fname, 'bcint_enh_mam', enh)
+    do i = 1, snicar_nice
+       bcint_enh(:, i) = enh(:, idx_bc_nclrds, i)
+    end do
+
+  end subroutine read_bc_modal
 
   !-----------------------------------------------------------------------
   subroutine read_var1d(ncid, fname, varname, out)

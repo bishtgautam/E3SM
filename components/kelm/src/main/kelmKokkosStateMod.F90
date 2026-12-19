@@ -130,6 +130,7 @@ module kelmKokkosStateMod
                                kELMSetFtdd, kELMSetFtid, kELMSetFtii, &
                                kELMSetSnicarOptics, kELMSetSnowAgeTables, &
                                kELMSetSnicarAerosolOptics, &
+                               kELMSetSnicarBcEnhancement, kELMSetModalAer, &
                                kELMSetMssBcphi, kELMSetMssBcpho, kELMSetMssOcphi, kELMSetMssOcpho, &
                                kELMSetMssDst1, kELMSetMssDst2, kELMSetMssDst3, kELMSetMssDst4, &
                                kELMSetWa, kELMSetZwt, &
@@ -201,6 +202,7 @@ module kelmKokkosStateMod
   public :: kelm_kokkos_push_forcing
   public :: kelm_kokkos_push_root_statics
   public :: kelm_kokkos_push_snicar_tables
+  public :: kelm_kokkos_set_modal_aer
   public :: kelm_kokkos_push_finidat
   public :: kelm_kokkos_reseed_finidat_snow
   public :: kelm_kokkos_verify_maps
@@ -1847,7 +1849,7 @@ contains
                                ss_alb_drc, asm_prm_drc, ext_cff_drc, &
                                ss_alb_dfs, asm_prm_dfs, ext_cff_dfs, &
                                snowage_tau, snowage_kappa, snowage_drdt0, &
-                               ss_alb_aer, asm_prm_aer, ext_cff_aer
+                               ss_alb_aer, asm_prm_aer, ext_cff_aer, bcint_enh
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
@@ -1866,6 +1868,12 @@ contains
     call kELMSetSnicarAerosolOptics(elm, ss_alb_aer, asm_prm_aer, ext_cff_aer, ierr)
     call check(ierr, subname, 'SnicarAerosolOptics')
 
+    ! Read only with kelm_modal_aer; the device table is 1 otherwise.
+    if (allocated(bcint_enh)) then
+       call kELMSetSnicarBcEnhancement(elm, bcint_enh, ierr)
+       call check(ierr, subname, 'SnicarBcEnhancement')
+    end if
+
     call kELMSetSnowAgeTables(elm, snowage_tau, snowage_kappa, &
                                snowage_drdt0, ierr)
     call check(ierr, subname, 'SnowAgeTables')
@@ -1876,6 +1884,26 @@ contains
     end if
 
   end subroutine kelm_kokkos_push_snicar_tables
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_set_modal_aer(elm, modal_aer, logunit)
+    !
+    ! !DESCRIPTION:
+    ! ELM's MODAL_AER treatment of BC and OC in snow (kelm_modal_aer).
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    logical, intent(in) :: modal_aer
+    integer, intent(in) :: logunit
+    integer :: ierr
+    character(len=*), parameter :: subname = '(kelm_kokkos_set_modal_aer) '
+
+    call kELMSetModalAer(elm, modal_aer, ierr)
+    call check(ierr, subname, 'ModalAer')
+    if (masterproc) write(logunit,*) subname,'BC and OC in snow: ', &
+         trim(merge('MODAL_AER', 'bulk     ', modal_aer))
+
+  end subroutine kelm_kokkos_set_modal_aer
 
 
   !-----------------------------------------------------------------------
@@ -1907,6 +1935,7 @@ contains
          fi_albgrd, fi_albgri, fi_flx_absdv, fi_flx_absdn, &
          fi_flx_absiv, fi_flx_absin, fi_t_veg, fi_h2ocan, fi_fwet, &
          fi_elai, fi_esai, fi_htop, fi_tlai, fi_tsai, fi_albd, fi_albi, fi_tlai_z, fi_fsun_z, fi_vcmaxcintsun, fi_vcmaxcintsha, &
+         fi_canrad, fi_leafrad, fi_grndalb, fi_qflx_snow_melt, &
          fi_mss_bcphi, fi_mss_bcpho, fi_mss_ocphi, fi_mss_ocpho, &
          fi_mss_dst1, fi_mss_dst2, fi_mss_dst3, fi_mss_dst4
     implicit none
@@ -1955,6 +1984,11 @@ contains
     call kELMSetFracSno(elm, b1, nc, ierr);                 call check(ierr, subname, 'FracSno')
     do kc = 1, nc; b1(kc) = fi_frac_sno_eff(col_of_kcol(kc)); end do
     call kELMSetFracSnoEff(elm, b1, nc, ierr);              call check(ierr, subname, 'FracSnoEff')
+    ! The last step's melt: CanopyHydrology updates frac_sno from it. No setter.
+    do kc = 1, nc; b1(kc) = fi_qflx_snow_melt(col_of_kcol(kc)); end do
+    call kELMRestartFieldFind(elm, 'natcol:snowsoil.qflx_snow_melt', ireg, ierr)
+    call check(ierr, subname, 'find qflx_snow_melt')
+    call kELMRestartFieldSet(elm, ireg, b1, nc, ierr);      call check(ierr, subname, 'qflx_snow_melt')
     do kc = 1, nc; b1(kc) = fi_t_grnd(col_of_kcol(kc)); end do
     call kELMSetTGrnd(elm, b1, nc, ierr);                   call check(ierr, subname, 'TGrnd')
     do kc = 1, nc; b1(kc) = fi_t_h2osfc(col_of_kcol(kc)); end do
@@ -2101,6 +2135,20 @@ contains
        do j = 1, 2; p2(kp,j) = fi_albi(j, pp); end do; end do
     call kELMSetAlbi(elm, p2, sz_rad_p, ierr);              call check(ierr, subname, 'Albi')
 
+    ! SurfaceRadiation reads these with albd until the first albedo step. Left
+    ! at the cold start's values (no canopy absorption, full transmission),
+    ! a canopy absorbed no light, and at sunrise (albd = 1) the ground
+    ! absorbed all the light the patch also reflected.
+    call get_canrad(1); call kELMSetFabd(elm, p2, sz_rad_p, ierr); call check(ierr, subname, 'Fabd')
+    call get_canrad(2); call kELMSetFabi(elm, p2, sz_rad_p, ierr); call check(ierr, subname, 'Fabi')
+    call get_canrad(3); call kELMSetFtdd(elm, p2, sz_rad_p, ierr); call check(ierr, subname, 'Ftdd')
+    call get_canrad(4); call kELMSetFtid(elm, p2, sz_rad_p, ierr); call check(ierr, subname, 'Ftid')
+    call get_canrad(5); call kELMSetFtii(elm, p2, sz_rad_p, ierr); call check(ierr, subname, 'Ftii')
+    call get_grndalb(1); call kELMSetAlbsod(elm, br, sz_rad_c, ierr);    call check(ierr, subname, 'Albsod')
+    call get_grndalb(2); call kELMSetAlbsoi(elm, br, sz_rad_c, ierr);    call check(ierr, subname, 'Albsoi')
+    call get_grndalb(3); call kELMSetAlbsndHst(elm, br, sz_rad_c, ierr); call check(ierr, subname, 'AlbsndHst')
+    call get_grndalb(4); call kELMSetAlbsniHst(elm, br, sz_rad_c, ierr); call check(ierr, subname, 'AlbsniHst')
+
     ! BGC: the canopy layer from the restart (ELM restarts tlai_z, fsun_z).
     ! The cold-start seeding takes them from SP phenology, which BGC does
     ! not run, and left tlai_z = 0 and vcmaxcint = 0: laisun = laisha = 0
@@ -2127,6 +2175,10 @@ contains
           call kELMSetVcmaxcintSun(elm, p1, np, ierr);    call check(ierr, subname, 'VcmaxcintSun')
           do kp = 1, np; p1(kp) = fi_vcmaxcintsha(patch_of_kpatch(kp)); end do
           call kELMSetVcmaxcintSha(elm, p1, np, ierr);    call check(ierr, subname, 'VcmaxcintSha')
+          call get_leafrad(1); call kELMSetFabdSunZ(elm, p1, np, ierr); call check(ierr, subname, 'FabdSunZ')
+          call get_leafrad(2); call kELMSetFabiSunZ(elm, p1, np, ierr); call check(ierr, subname, 'FabiSunZ')
+          call get_leafrad(3); call kELMSetFabdShaZ(elm, p1, np, ierr); call check(ierr, subname, 'FabdShaZ')
+          call get_leafrad(4); call kELMSetFabiShaZ(elm, p1, np, ierr); call check(ierr, subname, 'FabiShaZ')
        end if
     end if
 
@@ -2172,6 +2224,23 @@ contains
             ' patches from finidat'
        call shr_sys_flush(logunit)
     end if
+
+  contains
+
+    subroutine get_canrad(n)     ! p2 = fi_canrad_name(n)
+      integer, intent(in) :: n
+      do kp = 1, np; p2(kp,:) = fi_canrad(:, patch_of_kpatch(kp), n); end do
+    end subroutine get_canrad
+
+    subroutine get_leafrad(n)    ! p1 = fi_leafrad_name(n)
+      integer, intent(in) :: n
+      do kp = 1, np; p1(kp) = fi_leafrad(1, patch_of_kpatch(kp), n); end do
+    end subroutine get_leafrad
+
+    subroutine get_grndalb(n)    ! br = fi_grndalb_name(n)
+      integer, intent(in) :: n
+      do kc = 1, nc; br(kc,:) = fi_grndalb(:, col_of_kcol(kc), n); end do
+    end subroutine get_grndalb
 
   end subroutine kelm_kokkos_push_finidat
 

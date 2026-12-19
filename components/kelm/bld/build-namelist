@@ -348,6 +348,8 @@ if ($LND_GRID eq "null") {
         my $mapalgo = ($LND_GRID =~ /^1x1_|^5x5_amazon/) ? "nn" : "bilinear";
         add_default($nl, 'fparamfile', 'val'=>"lnd/clm2/paramdata/clm_params_c211124.nc");
         add_default($nl, 'fsoilordercon');
+        # ELM defines MODAL_AER for its BGC compsets, not for SP.
+        add_default($nl, 'kelm_modal_aer', 'val'=>'.true.');
         add_default($nl, 'stream_fldfilename_ndep');
         add_default($nl, 'stream_year_first_ndep', 'val'=>1850);
         add_default($nl, 'stream_year_last_ndep', 'val'=>1850);

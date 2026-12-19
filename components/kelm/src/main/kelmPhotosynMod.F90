@@ -39,6 +39,7 @@ module kelmPhotosynMod
                                     surface_albedo_built
   use kelmKokkosStateMod , only : n_kokkos_patch, patch_of_kpatch, &
                                    kokkos_state_built
+  use kelmFinidatMod     , only : fi_t10
   use kelm_mod           , only : kELMType, KELM_SUCCESS, &
                                    kELMSetLatRad, kELMSetMaxDayl, &
                                    kELMSetPhotoUniform, kELMSetPhotoPftParams, &
@@ -142,7 +143,7 @@ contains
     real(r8), intent(in) :: lat(:)          ! gridcell latitudes, DEGREES
     real(r8), intent(in) :: dtime           ! model timestep [s]
     integer , intent(in) :: logunit
-    integer  :: g, ng
+    integer  :: g, ng, kp
     real(r8) :: latr, max_decl
     character(len=*), parameter :: subname = '(kelm_photosyn_init) '
 
@@ -164,8 +165,14 @@ contains
     t10_period = nint(10.0_r8 * SHR_CONST_CDAY / dtime)
     if (allocated(t10)) deallocate(t10)
     allocate(t10(n_kokkos_patch))
-    ! VegetationDataType:1425 init_value = TKFRZ + 20.
+    ! VegetationDataType:1425 init_value = TKFRZ + 20, or an ELM finidat's
+    ! value (InitAccVars). Steps 0 and 1 use it; step 1 restarts the mean.
     t10 = SHR_CONST_TKFRZ + 20.0_r8
+    if (allocated(fi_t10)) then
+       do kp = 1, n_kokkos_patch
+          t10(kp) = fi_t10(patch_of_kpatch(kp))
+       end do
+    end if
 
     photosyn_built = .true.
     if (masterproc) then

@@ -111,11 +111,26 @@ module kelmFinidatMod
   real(r8), allocatable, public :: fi_t_veg(:), fi_h2ocan(:), fi_fwet(:)
   real(r8), allocatable, public :: fi_elai(:), fi_esai(:), fi_htop(:), fi_tlai(:), fi_tsai(:)
   real(r8), allocatable, public :: fi_albd(:,:), fi_albi(:,:)
+  ! The rest of SurfaceAlbedo's output, which SurfaceRadiation reads until the
+  ! first albedo step: canopy absorbed and transmitted fractions (per patch),
+  ! their sunlit/shaded leaf-layer parts, and the soil and snow albedos.
+  integer, parameter, public :: FI_NCANRAD = 5, FI_NLEAFRAD = 4, FI_NGRNDALB = 4
+  character(len=4) , parameter, public :: fi_canrad_name(FI_NCANRAD) = &
+       (/ 'fabd', 'fabi', 'ftdd', 'ftid', 'ftii' /)
+  character(len=10), parameter, public :: fi_leafrad_name(FI_NLEAFRAD) = &
+       (/ 'fabd_sun_z', 'fabi_sun_z', 'fabd_sha_z', 'fabi_sha_z' /)
+  character(len=10), parameter, public :: fi_grndalb_name(FI_NGRNDALB) = &
+       (/ 'albsod    ', 'albsoi    ', 'albsnd_hst', 'albsni_hst' /)
+  real(r8), allocatable, public :: fi_canrad(:,:,:)    ! (2, npft, FI_NCANRAD)
+  real(r8), allocatable, public :: fi_leafrad(:,:,:)   ! (1, npft, FI_NLEAFRAD)
+  real(r8), allocatable, public :: fi_grndalb(:,:,:)   ! (2, ncol, FI_NGRNDALB)
   ! nlevcan = 1: the canopy layer's LAI and sunlit fraction (SurfaceAlbedo
   ! outputs ELM restarts), read by CanopySunShadeFractions before the first
   ! albedo step. Used by BGC starts (kelm_kokkos_push_finidat).
   real(r8), allocatable, public :: fi_tlai_z(:,:), fi_fsun_z(:,:)
   real(r8), allocatable, public :: fi_vcmaxcintsun(:), fi_vcmaxcintsha(:)
+  ! 10-day mean 2 m temperature, read by kelm_photosyn_init on the first step.
+  real(r8), allocatable, public :: fi_t10(:)
 
   ! This rank's extents.
   integer, public :: fi_ncol = 0, fi_npft = 0, fi_nlun = 0
@@ -195,8 +210,10 @@ contains
              fi_elai(fi_npft), fi_esai(fi_npft), fi_htop(fi_npft), &
              fi_tlai(fi_npft), fi_tsai(fi_npft))
     allocate(fi_albd(2, fi_npft), fi_albi(2, fi_npft))
+    allocate(fi_canrad(2, fi_npft, FI_NCANRAD), fi_leafrad(1, fi_npft, FI_NLEAFRAD), &
+             fi_grndalb(2, fi_ncol, FI_NGRNDALB))
     allocate(fi_tlai_z(1, fi_npft), fi_fsun_z(1, fi_npft))
-    allocate(fi_vcmaxcintsun(fi_npft), fi_vcmaxcintsha(fi_npft))
+    allocate(fi_vcmaxcintsun(fi_npft), fi_vcmaxcintsha(fi_npft), fi_t10(fi_npft))
 
     call read_int1d (ncid, fname, 'SNLSNO'      , fi_snl)
     call read_real2d(ncid, fname, 'T_SOISNO'    , fi_t_soisno)
@@ -254,10 +271,20 @@ contains
     call read_real1d(ncid, fname, 'tsai'   , fi_tsai)
     call read_real2d(ncid, fname, 'albd'   , fi_albd)
     call read_real2d(ncid, fname, 'albi'   , fi_albi)
+    do s = 1, FI_NCANRAD
+       call read_real2d(ncid, fname, trim(fi_canrad_name(s)), fi_canrad(:,:,s))
+    end do
+    do s = 1, FI_NLEAFRAD
+       call read_real2d(ncid, fname, trim(fi_leafrad_name(s)), fi_leafrad(:,:,s))
+    end do
+    do s = 1, FI_NGRNDALB
+       call read_real2d(ncid, fname, trim(fi_grndalb_name(s)), fi_grndalb(:,:,s))
+    end do
     call read_real2d(ncid, fname, 'tlai_z' , fi_tlai_z)
     call read_real2d(ncid, fname, 'fsun_z' , fi_fsun_z)
     call read_real1d(ncid, fname, 'vcmaxcintsun', fi_vcmaxcintsun)
     call read_real1d(ncid, fname, 'vcmaxcintsha', fi_vcmaxcintsha)
+    call read_real1d(ncid, fname, 'T10_VALUE', fi_t10)
 
     call pio_closefile(ncid)
     finidat_read = .true.
@@ -326,10 +353,14 @@ contains
     if (allocated(fi_tlai))              deallocate(fi_tlai)
     if (allocated(fi_tsai))              deallocate(fi_tsai)
     if (allocated(fi_albd))              deallocate(fi_albd)
+    if (allocated(fi_canrad))            deallocate(fi_canrad)
+    if (allocated(fi_leafrad))           deallocate(fi_leafrad)
+    if (allocated(fi_grndalb))           deallocate(fi_grndalb)
     if (allocated(fi_tlai_z))            deallocate(fi_tlai_z)
     if (allocated(fi_fsun_z))            deallocate(fi_fsun_z)
     if (allocated(fi_vcmaxcintsun))      deallocate(fi_vcmaxcintsun)
     if (allocated(fi_vcmaxcintsha))      deallocate(fi_vcmaxcintsha)
+    if (allocated(fi_t10))               deallocate(fi_t10)
     if (allocated(fi_albi))              deallocate(fi_albi)
     if (allocated(pos_cell)) deallocate(pos_cell, pos_lun, pos_col, pos_pft)
     finidat_read = .false.
