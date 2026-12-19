@@ -62,7 +62,7 @@ module kelmLndExportMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_lnd_export_init(elm, num_cells_owned, l2x, logunit)
+  subroutine kelm_lnd_export_init(elm, num_cells_owned, l2x, use_bgc, logunit)
     !
     ! Hand the library its own copy of the natural patch map (naturalCol's
     ! arrives on the device only at the first step, and the coupler takes an
@@ -73,6 +73,7 @@ contains
     type(kELMType) , intent(in) :: elm
     integer        , intent(in) :: num_cells_owned
     type(mct_aVect), intent(in) :: l2x
+    logical        , intent(in) :: use_bgc
     integer        , intent(in) :: logunit
 
     integer :: kc, kp, c, cprev, g, ierr
@@ -93,6 +94,9 @@ contains
     call refuse(l2x, 'Fall_methane')
     call refuse(l2x, 'Sl_soilw')
     call refuse(l2x, 'Flrl_rofmud')
+    ! ELM sends -NEE here under use_cn and 0 in SP (lnd2atmMod). kELM has NEE
+    ! in BGC mode but does not export it yet, so a 0 would be wrong.
+    if (use_bgc) call refuse(l2x, 'Fall_fco2_lnd')
 
     ! Wetland and crop are not supported (owner, 2026-11-11 and 2026-11-22):
     ! every cell's natural + lake + urban + glacier weight must be 1, or the
@@ -141,7 +145,7 @@ contains
             'Sl_anidf Sl_tref Sl_qref Sl_ram1 Sl_fv Sl_u10 Fall_taux Fall_tauy Fall_lat Fall_sen Fall_lwup ', &
             'Fall_evap Fall_swnet Flrl_rofsur Flrl_rofsub Flrl_rofgwl Flrl_rofi coszen_str ', &
             'Fall_flxdst1..4'
-       write(logunit,*) subname,'l2x fields zero, as ELM sends them in SP without irrigation: ', &
+       write(logunit,*) subname,'l2x fields zero, as ELM sends them without irrigation (Fall_fco2_lnd: in SP): ', &
             'Flrl_wslake Flrl_demand Flrl_rofdto Fall_fco2_lnd Flrl_inundinf'
        write(logunit,*) subname,'l2x fields zero, NOT PRODUCED by kELM: ', &
             'Sl_u10withgusts (not supported); Flrl_Tqsur Flrl_Tqsub (not yet)'
@@ -266,7 +270,7 @@ contains
     character(len=*), intent(in) :: fldname
     if (mct_avect_indexra(l2x, trim(fldname), perrWith='quiet') > 0) &
          call shr_sys_abort('(kelm_lnd_export_init) ERROR: coupler field '//trim(fldname)// &
-              ' is configured, but kELM does not model its process')
+              ' is configured, but kELM does not compute or export it')
   end subroutine refuse
 
 end module kelmLndExportMod
