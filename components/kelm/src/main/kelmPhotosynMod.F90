@@ -215,6 +215,11 @@ contains
     call kELMSetPhotoUniform(elm, photo_uniform, n_photo_uniform, ierr)
     call check(ierr, subname, 'PhotoUniform')
 
+    ! The t10 mean's initial value, which steps 0 and 1 use as it is. A
+    ! restart read, which comes later, replaces it.
+    call kELMSetT10(elm, t10, n_kokkos_patch, ierr)
+    call check(ierr, subname, 'T10')
+
     call kELMSetUsePhotosynthesis(elm, 1, ierr)
     call check(ierr, subname, 'UsePhotosynthesis')
 
