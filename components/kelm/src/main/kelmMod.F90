@@ -42,6 +42,7 @@ module kelmMod
   use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
   use kelmBgcStreamsMod     , only : kelm_bgc_streams_advance
   use kelmBgcInitMod        , only : kelm_bgc_push_surface, kelm_bgc_apply_finidat, kelm_bgc_cold_start, &
+                                      kelm_bgc_spinup_transition, &
                                       kelm_bgc_dump_registry, &
                                       bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
@@ -1097,6 +1098,7 @@ contains
     logical :: repeat_in           ! repeat_pass, defaulted
     integer :: ierr_rs
     integer :: kfail
+    integer :: rest_spinup_state   ! spinup_state of the run that wrote the restart
     type(kELMStepInputs) :: step_in
 
     doalb_in = .true.
@@ -1144,7 +1146,23 @@ contains
           end if
        end if
        call kelm_rest_read(kelm_state, rest_read_file, rest_read_branch, &
-                            num_cells_owned, num_cells_global, nstep, logunit)
+                            num_cells_owned, num_cells_global, nstep, logunit, &
+                            kelm_use_bgc, rest_spinup_state)
+       ! ELM converts the pools only on a run's first step (nstep 1) and
+       ! aborts otherwise: a continue run must keep its mode. kELM cannot
+       ! start from its own restart except by branching, so a branch is where
+       ! a kELM spinup changes mode (kELM-only: ELM branches would abort).
+       if (kelm_use_bgc) then
+          if (.not. rest_read_branch .and. rest_spinup_state /= spinup_state) then
+             write(logunit,*) '(kelm_run) ', trim(rest_read_file), ' was written with spinup_state =', &
+                  rest_spinup_state, ', this run has', spinup_state
+             write(logunit,*) '(kelm_run) ERROR: a continue run cannot enter or leave AD spinup;', &
+                  ' branch from the restart instead (RUN_TYPE=branch)'
+             call shr_sys_flush(logunit)   ! the abort would lose it
+             call shr_sys_abort('(kelm_run) ERROR: a continue run cannot enter or leave AD spinup')
+          end if
+          call kelm_bgc_spinup_transition(kelm_state, rest_spinup_state, spinup_state, logunit)
+       end if
        rest_read_pending = .false.
     end if
 
@@ -1580,7 +1598,8 @@ contains
     integer         , intent(in) :: yr, mon, day, tod, logunit
     if (.not. kokkos_state_built) return
     call kelm_rest_write(kelm_state, kelm_caseid, inst_suffix, yr, mon, day, tod, &
-                          nstep, num_cells_owned, num_cells_global, logunit)
+                          nstep, num_cells_owned, num_cells_global, logunit, &
+                          merge(spinup_state, -1, kelm_use_bgc))
   end subroutine kelm_restart_write
 
   !-----------------------------------------------------------------------

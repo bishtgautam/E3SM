@@ -22,7 +22,8 @@ module kelmBgcInitMod
   use iso_c_binding     , only : c_ptr, c_int, c_loc
   use kelm_mod          , only : kELMType, KELM_SUCCESS, kELMRestartFieldFind, &
                                  kELMRestartFieldInfo, kELMRestartFieldSet, &
-                                 kELMRestartFieldGet, kELMRestartFieldCount
+                                 kELMRestartFieldGet, kELMRestartFieldCount, &
+                                 kELMBgcSpinupTransition
   use kelmKokkosStateMod, only : n_kokkos_col, col_of_kcol, n_kokkos_patch, patch_of_kpatch
   use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit, patch_itype
   use kelmSoilPropMod   , only : bd_soi, cellorg_soi, zsoi
@@ -37,6 +38,7 @@ module kelmBgcInitMod
 
   public :: kelm_bgc_push_surface
   public :: kelm_bgc_apply_finidat
+  public :: kelm_bgc_spinup_transition
   public :: kelm_bgc_cold_start
   public :: kelm_bgc_dump_registry
 
@@ -295,6 +297,53 @@ contains
   end subroutine set_col
 
   !-----------------------------------------------------------------------
+  subroutine kelm_bgc_spinup_transition(elm, file_spinup, spinup_state, logunit)
+    !
+    ! ELM: col_cs/ns/ps_restart and veg_cs/ns/ps_restart, the branches for
+    ! spinup_state /= restart_file_spinup_state: take the soil and dead wood
+    ! pools out of, or into, AD spinup. On leaving AD the mineral P pools
+    ! restart from the surface file's (required: kelm_bgc_push_surface).
+    ! Call after the state is read and before the first step.
+    !
+    type(kELMType), intent(in) :: elm
+    integer       , intent(in) :: file_spinup    ! of the run that wrote the file
+    integer       , intent(in) :: spinup_state   ! this run's (namelist)
+    integer       , intent(in) :: logunit
+    integer :: mode, ierr, i, m1, m2, kind
+    real(r8), allocatable :: buf(:)
+    character(len=*), parameter :: subname = '(kelm_bgc_spinup_transition) '
+
+    ! Leaving AD divides the slow soil pools by scalaravg, which the AD run
+    ! keeps at 0 before year 20 and accumulates over years 20-39
+    ! (decomp_rate_constants_cn). ELM would divide by that 0; stop instead.
+    if (file_spinup == 1 .and. spinup_state == 0) then
+       call find(elm, 'bgccol:cnstate.scalaravg', i, m1, m2, kind)
+       allocate(buf(m1*m2))
+       call kELMRestartFieldGet(elm, i, buf, size(buf), ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: get scalaravg')
+       if (any(buf <= 0._r8) .or. any(buf >= 1.e35_r8)) then
+          write(logunit,*) subname,'ERROR: cannot leave AD spinup: scalaravg is not set.', &
+               ' An AD run must pass model year 20, and should reach year 40, before normal spinup'
+          call shr_sys_flush(logunit)   ! the abort would lose it
+          call shr_sys_abort(subname//'ERROR: cannot leave AD spinup before model year 20')
+       end if
+       deallocate(buf)
+    end if
+
+    call kELMBgcSpinupTransition(elm, file_spinup, mode, ierr)
+    if (ierr /= KELM_SUCCESS) then
+       write(logunit,*) subname,'restart file spinup_state =',file_spinup,', this run =',spinup_state
+       call shr_sys_abort(subname//'ERROR: in entering/exiting spinup: do not know what to do')
+    end if
+    if (masterproc .and. mode /= 0) then
+       if (mode == 1) write(logunit,*) subname,'taking SOM, deadwood and mineral P pools out of AD spinup mode'
+       if (mode == 2) write(logunit,*) subname,'taking SOM and deadwood pools into AD spinup mode'
+       call shr_sys_flush(logunit)
+    end if
+
+  end subroutine kelm_bgc_spinup_transition
+
+  !-----------------------------------------------------------------------
   subroutine kelm_bgc_apply_finidat(elm, fname, spinup_state, logunit, dump_file)
     !
     ! ELM: restFileMod :: restFile_read, the BGC types' Restart methods
@@ -329,16 +378,11 @@ contains
     status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot open '//trim(fname))
 
-    ! ELM: CNEcosystemDynInit/restart -- the file's spinup state against this
-    ! run's. Entering or leaving AD changes the pools (SpinupTransition, B8).
+    ! ELM: col_cs_restart -- the file's spinup state; where it differs from
+    ! this run's, the pools are converted once they are all read (below).
     status = pio_inq_varid(ncid, 'spinup_state', varid)
     if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: no spinup_state on '//trim(fname))
     status = pio_get_var(ncid, varid, file_spinup)
-    if (file_spinup /= spinup_state) then
-       write(logunit,*) subname,'finidat spinup_state =',file_spinup,', this run =',spinup_state
-       call shr_sys_abort(subname//'ERROR: spinup_state differs from the finidat; '// &
-            'the AD enter/exit transform is not applied yet (B8)')
-    end if
     ncol_f = dimlen(ncid, 'column')
     ntop_f = dimlen(ncid, 'topounit')
     ngrc_f = dimlen(ncid, 'gridcell')
@@ -421,7 +465,10 @@ contains
        call shr_sys_flush(logunit)
     end if
 
-    ! Validation dump (tools/check_bgc_finidat.py): every mapped field as set,
+    call kelm_bgc_spinup_transition(elm, file_spinup, spinup_state, logunit)
+
+    ! Validation dump (tools/check_bgc_finidat.py): every mapped field as set
+    ! (after the AD enter/exit conversion, as ELM's bgc_s0 record is),
     ! with the host patch and column of each entry.
     if (len_trim(dump_file) > 0 .and. masterproc) then
        open(newunit=dumpu, file=trim(dump_file), status='replace', action='write')

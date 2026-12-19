@@ -137,7 +137,7 @@ contains
 
   !-----------------------------------------------------------------------
   subroutine kelm_rest_write(elm, caseid, inst_suffix, yr, mon, day, tod, &
-                              nstep, ncell, ncell_global, logunit)
+                              nstep, ncell, ncell_global, logunit, spinup_state)
     !
     ! Write <caseid>.kelm.r.YYYY-MM-DD-SSSSS.nc, dated with the END of the
     ! step just taken (the time the next run starts from, as ELM names its
@@ -148,9 +148,10 @@ contains
     integer         , intent(in) :: yr, mon, day, tod, nstep
     integer         , intent(in) :: ncell, ncell_global   ! cells owned here / in the domain
     integer         , intent(in) :: logunit
+    integer         , intent(in) :: spinup_state  ! BGC mode: the run's spinup_state; -1: SP, not written
 
     type(file_desc_t) :: file
-    type(var_desc_t)  :: vid_scalar(5), vid_l2a
+    type(var_desc_t)  :: vid_scalar(5), vid_l2a, vid_spinup
     logical :: with_l2a
     real(r8), allocatable :: tab(:,:)
     integer :: e, k
@@ -222,6 +223,9 @@ contains
     ierr = PIO_def_var(file, 'rst:hist_start_year' , PIO_int, vid_scalar(3))
     ierr = PIO_def_var(file, 'rst:hist_start_month', PIO_int, vid_scalar(4))
     ierr = PIO_def_var(file, 'rst:hist_start_day'  , PIO_int, vid_scalar(5))
+    ! ELM: col_cs_restart writes spinup_state, so that a run in the other
+    ! mode converts the pools (BGC mode only; SP restarts are unchanged).
+    if (spinup_state >= 0) ierr = PIO_def_var(file, 'rst:spinup_state', PIO_int, vid_spinup)
     ierr = PIO_put_att(file, PIO_GLOBAL, 'caseid', trim(caseid))
     ierr = PIO_put_att(file, PIO_GLOBAL, 'title', 'kELM restart: all persistent state')
     ierr = PIO_put_att(file, PIO_GLOBAL, 'npes_written', npes)
@@ -274,6 +278,7 @@ contains
     ierr = PIO_put_var(file, vid_scalar(3), hy)
     ierr = PIO_put_var(file, vid_scalar(4), hm)
     ierr = PIO_put_var(file, vid_scalar(5), hd)
+    if (spinup_state >= 0) ierr = PIO_put_var(file, vid_spinup, spinup_state)
     call PIO_closefile(file)
     call layout_end()
 
@@ -314,7 +319,8 @@ contains
   end subroutine kelm_rest_write
 
   !-----------------------------------------------------------------------
-  subroutine kelm_rest_read(elm, fname, branch, ncell, ncell_global, nstep, logunit)
+  subroutine kelm_rest_read(elm, fname, branch, ncell, ncell_global, nstep, logunit, &
+                             bgc, file_spinup_state)
     !
     ! Restore every allocated, non-TOPO registry field and the Fortran-side
     ! state from fname. Returns the step counter of the last step the
@@ -327,6 +333,8 @@ contains
     integer         , intent(in)  :: ncell, ncell_global
     integer         , intent(out) :: nstep
     integer         , intent(in)  :: logunit
+    logical         , intent(in)  :: bgc                ! BGC mode: the file must say its spinup_state
+    integer         , intent(out) :: file_spinup_state  ! the writing run's; -1 in SP mode
 
     type(file_desc_t) :: file
     type(var_desc_t)  :: vdesc
@@ -378,6 +386,8 @@ contains
     hy    = read_int(file, 'rst:hist_start_year')
     hm    = read_int(file, 'rst:hist_start_month')
     hd    = read_int(file, 'rst:hist_start_day')
+    file_spinup_state = -1
+    if (bgc) file_spinup_state = read_int(file, 'rst:spinup_state')
     call PIO_closefile(file)
     call layout_end()
 
