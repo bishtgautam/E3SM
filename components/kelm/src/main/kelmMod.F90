@@ -265,6 +265,12 @@ module kelmMod
   integer, public :: nyears_ad_carbon_only = 0            ! ELM: elm_varctl (only 0 supported)
   real(r8), public :: spinup_mortality_factor = 1._r8     ! ELM: elm_varctl
   character(len=256), public :: kelm_bgc_params_dump = ' ' ! every BGC parameter sent, for tools/check_bgc_params.py
+  ! Prognostic crop (crop plan 2026-12-20): ELM's use_crop (with
+  ! create_crop_landunit) and irrigate; kELM's switch to leave zero-weight
+  ! crop functional types unallocated (CP-3, CP-10).
+  logical, public :: kelm_use_crop = .false.              ! ELM: elm_varctl use_crop
+  logical, public :: irrigate = .false.                   ! ELM: elm_varctl irrigate
+  logical, public :: kelm_crop_skip_zero_weight = .false.
   ! History output. Additions/overrides BEYOND the C++-side default field
   ! list (RegisterHistoryField's default_active) -- empty means just the
   ! defaults. See kelmHistMod.
@@ -362,7 +368,7 @@ contains
                             kelm_hist_empty_htapes, kelm_hist_nhtfrq, kelm_hist_mfilt, &
                             kelm_use_bgc, fsoilordercon, spinup_state, nyears_ad_carbon_only, &
                             spinup_mortality_factor, kelm_bgc_params_dump, &
-                            kelm_modal_aer
+                            kelm_modal_aer, kelm_use_crop, irrigate, kelm_crop_skip_zero_weight
 
     ! defaults
     do_kelm   = .true.
@@ -401,6 +407,9 @@ contains
     nyears_ad_carbon_only = 0
     spinup_mortality_factor = 1._r8
     kelm_bgc_params_dump = ' '
+    kelm_use_crop        = .false.
+    irrigate             = .false.
+    kelm_crop_skip_zero_weight = .false.
 
     nlfilename = "lnd_in" // trim(inst_suffix)
 
@@ -473,6 +482,16 @@ contains
     call mpi_bcast (nyears_ad_carbon_only , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
     call mpi_bcast (spinup_mortality_factor, 1, MPI_REAL8 , 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_bgc_params_dump, len(kelm_bgc_params_dump), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_use_crop         , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (irrigate              , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_crop_skip_zero_weight, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    if (kelm_use_crop .and. .not. kelm_use_bgc) &
+       call shr_sys_abort(subname//' ERROR: kelm_use_crop needs kelm_use_bgc (as ELM use_crop needs use_cn)')
+    if (irrigate .and. .not. kelm_use_crop) &
+       call shr_sys_abort(subname//' ERROR: irrigate needs kelm_use_crop (as in ELM)')
+    if (kelm_use_crop) &
+       call shr_sys_abort(subname//' ERROR: kelm_use_crop: the prognostic crop model is being ported'// &
+            ' (crop plan C4-C9) and cannot run yet')
     if (kelm_use_bgc) then
        ! The supported BGC configuration only (BGC plan §1.1a): abort otherwise.
        if (spinup_state /= 0 .and. spinup_state /= 1) &
@@ -525,6 +544,9 @@ contains
           write(logunit,*) '   nyears_ad_carbon_only = ', nyears_ad_carbon_only
           write(logunit,*) '   spinup_mortality_factor = ', spinup_mortality_factor
           write(logunit,*) '   kelm_bgc_params_dump = ', trim(kelm_bgc_params_dump)
+          write(logunit,*) '   kelm_use_crop        = ', kelm_use_crop
+          write(logunit,*) '   irrigate             = ', irrigate
+          write(logunit,*) '   kelm_crop_skip_zero_weight = ', kelm_crop_skip_zero_weight
        end if
        call shr_sys_flush(logunit)
     end if

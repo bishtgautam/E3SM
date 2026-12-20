@@ -19,6 +19,7 @@
     <default_value></default_value>
     <values>
       <value compset="_KELM%[^_]*CNPRDCTCBC">kelm_use_bgc=.true.</value>
+      <value compset="_KELM%[^_]*CNPRDCTCBC-CROP">kelm_use_bgc=.true. kelm_use_crop=.true.</value>
     </values>
     <group>run_component_kelm</group>
     <file>env_run.xml</file>

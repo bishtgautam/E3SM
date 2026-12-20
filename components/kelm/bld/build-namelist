@@ -337,22 +337,42 @@ if ($LND_GRID eq "null") {
     }
 
     # BGC mode (kelm_use_bgc in user_nl_kelm): ELM's inputs for its
-    # I1850CNPRDCTCBC configuration -- the clm_params ELM reads there, the
+    # CNPRDCTCBC configuration -- the clm_params ELM reads there, the
     # RD soil-order file, and its four BGC forcing streams (lnd_in groups
-    # ndepdyn_nml, pdepdyn_nml, popd_streams, light_streams, as ELM's), for
-    # sim_year 1850. Single-point grids map nearest-neighbour, as ELM's
-    # namelist_defaults do.
+    # ndepdyn_nml, pdepdyn_nml, popd_streams, light_streams, as ELM's).
+    # The ndep year follows the compset's simulation year (1850 or 2000),
+    # as ELM's sim_year; pdep, popdens and lightning years are the same for
+    # both in ELM. Streams map nearest-neighbour only on the grids ELM's
+    # namelist_defaults list for it, bilinear everywhere else.
     my $use_bgc = $nl->get_value('kelm_use_bgc');
     $use_bgc = (defined $use_bgc && $use_bgc =~ /^\.?t/i);
+    my $use_crop = $nl->get_value('kelm_use_crop');
+    $use_crop = (defined $use_crop && $use_crop =~ /^\.?t/i);
+    if ($use_crop && !$use_bgc) {
+        die "$ProgName - ERROR: kelm_use_crop needs kelm_use_bgc (ELM's use_crop needs use_cn)\n";
+    }
     if ($use_bgc) {
-        my $mapalgo = ($LND_GRID =~ /^1x1_|^5x5_amazon/) ? "nn" : "bilinear";
-        add_default($nl, 'fparamfile', 'val'=>"lnd/clm2/paramdata/clm_params_c211124.nc");
+        my $sim_year = 1850;
+        if (defined $xmlvars{'COMPSET'} && $xmlvars{'COMPSET'} =~ /^(\d{4})_/) {
+            $sim_year = $1;
+        }
+        if ($sim_year != 1850 && $sim_year != 2000) {
+            die "$ProgName - ERROR: kELM BGC supports 1850 and 2000 compsets, not $xmlvars{'COMPSET'}\n";
+        }
+        my %nn_grids = map { $_ => 1 } qw(1x1_brazil 1x1_mexicocityMEX 1x1_vancouverCAN
+                                          1x1_urbanc_alpha 1x1_camdenNJ 1x1_asphaltjungleNJ
+                                          1x1_tropicAtl 5x5_amazon);
+        my $mapalgo = $nn_grids{$LND_GRID} ? "nn" : "bilinear";
+        # ELM's use_crop paramfile has the 51 PFTs (natural + crop functional types).
+        my $paramfile = $use_crop ? "lnd/clm2/paramdata/clm_params_c251006.nc"
+                                  : "lnd/clm2/paramdata/clm_params_c211124.nc";
+        add_default($nl, 'fparamfile', 'val'=>$paramfile);
         add_default($nl, 'fsoilordercon');
         # ELM defines MODAL_AER for its BGC compsets, not for SP.
         add_default($nl, 'kelm_modal_aer', 'val'=>'.true.');
         add_default($nl, 'stream_fldfilename_ndep');
-        add_default($nl, 'stream_year_first_ndep', 'val'=>1850);
-        add_default($nl, 'stream_year_last_ndep', 'val'=>1850);
+        add_default($nl, 'stream_year_first_ndep', 'val'=>$sim_year);
+        add_default($nl, 'stream_year_last_ndep', 'val'=>$sim_year);
         add_default($nl, 'ndepmapalgo', 'val'=>$mapalgo);
         add_default($nl, 'stream_fldfilename_pdep');
         add_default($nl, 'stream_year_first_pdep', 'val'=>2000);
@@ -367,6 +387,11 @@ if ($LND_GRID eq "null") {
         add_default($nl, 'stream_year_last_lightng', 'val'=>1);
         add_default($nl, 'lightngmapalgo', 'val'=>$mapalgo);
     }
+
+    # Prognostic crop: kelm_use_crop (from the CROP compsets), irrigate and
+    # kelm_crop_skip_zero_weight are written only when set, like
+    # kelm_hist_nhtfrq: their Fortran defaults are the namelist defaults
+    # (.false., as ELM's), so older executables still read this lnd_in.
 
     # Inputs the kernels need, defaulting to ELM's files under DIN_LOC_ROOT.
     add_default($nl, 'fparamfile');

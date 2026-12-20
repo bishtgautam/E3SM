@@ -53,6 +53,11 @@ attributes to express the dependency.
 <stream_fldfilename_popdens>lnd/clm2/firedata/elmforc.Li_20181205_mod_hist_SSP2_CMIP6_hdm_0.5x0.5_AVHRR_simyr1850-2100_c240906.nc</stream_fldfilename_popdens>
 <stream_fldfilename_lightng>atm/datm7/NASA_LIS/clmforc.Li_2012_climo1995-2011.T62.lnfm_Total_c140423.nc</stream_fldfilename_lightng>
 
+<!-- Prognostic crop (kelm_use_crop): ELM's defaults (irrigate .false.) -->
+<kelm_use_crop>.false.</kelm_use_crop>
+<irrigate>.false.</irrigate>
+<kelm_crop_skip_zero_weight>.false.</kelm_crop_skip_zero_weight>
+
 <fsnowoptics>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</fsnowoptics>
 <fsnowaging>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</fsnowaging>
 
