@@ -101,6 +101,13 @@ module kelmFinidatMod
   ! Urban road soil and snow (kelmUrbanMod :: kelm_urban_apply_finidat).
   real(r8), allocatable, public :: fi_qflx_snow_melt(:), fi_zwt_perched(:), fi_frost_table(:)
 
+  ! Lake (kelmLakeMod :: kelm_lake_apply_finidat): layer temperature and ice
+  ! fraction (nlevlak, ncol), and the last step's top-layer eddy conductivity,
+  ! friction velocity and ground roughness. Meaningful on lake columns only.
+  integer, parameter, public :: FI_NLEVLAK = 10
+  real(r8), allocatable, public :: fi_t_lake(:,:), fi_lake_icefrac(:,:)
+  real(r8), allocatable, public :: fi_savedtke1(:), fi_ust_lake(:), fi_z0mg(:)
+
   ! ---- landunit state (urban canyon air, absorbed solar per surface) ----
   real(r8), allocatable, public :: fi_taf(:), fi_qaf(:)    ! (nlun)
   ! (numrad, nlun, s): s = roof, sunlit wall, shaded wall, impervious road,
@@ -179,6 +186,7 @@ contains
     call check_map(ncid, fname, cell_lat, cell_lon, logunit)
     call check_dim(ncid, fname, 'levsno',  nlevsno_r)
     call check_dim(ncid, fname, 'levtot',  nlevtot_r)
+    call check_dim(ncid, fname, 'levlak',  FI_NLEVLAK)
 
     allocate(fi_snl(fi_ncol))
     allocate(fi_t_soisno  (nlevtot_r, fi_ncol), &
@@ -204,6 +212,8 @@ contains
     allocate(fi_flx_absdv(nlevsno_r+1, fi_ncol), fi_flx_absdn(nlevsno_r+1, fi_ncol), &
              fi_flx_absiv(nlevsno_r+1, fi_ncol), fi_flx_absin(nlevsno_r+1, fi_ncol))
     allocate(fi_qflx_snow_melt(fi_ncol), fi_zwt_perched(fi_ncol), fi_frost_table(fi_ncol))
+    allocate(fi_t_lake(FI_NLEVLAK, fi_ncol), fi_lake_icefrac(FI_NLEVLAK, fi_ncol), &
+             fi_savedtke1(fi_ncol), fi_ust_lake(fi_ncol), fi_z0mg(fi_ncol))
     allocate(fi_taf(fi_nlun), fi_qaf(fi_nlun))
     allocate(fi_sabs_dir(2, fi_nlun, 5), fi_sabs_dif(2, fi_nlun, 5))
     allocate(fi_t_veg(fi_npft), fi_h2ocan(fi_npft), fi_fwet(fi_npft), &
@@ -253,6 +263,12 @@ contains
     call read_real1d(ncid, fname, 'qflx_snow_melt', fi_qflx_snow_melt)
     call read_real1d(ncid, fname, 'ZWT_PERCH'   , fi_zwt_perched)
     call read_real1d(ncid, fname, 'FROST_TABLE' , fi_frost_table)
+
+    call read_real2d(ncid, fname, 'T_LAKE'      , fi_t_lake)
+    call read_real2d(ncid, fname, 'LAKE_ICEFRAC', fi_lake_icefrac)
+    call read_real1d(ncid, fname, 'SAVEDTKE1'   , fi_savedtke1)
+    call read_real1d(ncid, fname, 'USTLAKE'     , fi_ust_lake)
+    call read_real1d(ncid, fname, 'Z0MG'        , fi_z0mg)
 
     call read_real1d(ncid, fname, 'taf'         , fi_taf)
     call read_real1d(ncid, fname, 'qaf'         , fi_qaf)
@@ -340,6 +356,11 @@ contains
     if (allocated(fi_qflx_snow_melt))    deallocate(fi_qflx_snow_melt)
     if (allocated(fi_zwt_perched))       deallocate(fi_zwt_perched)
     if (allocated(fi_frost_table))       deallocate(fi_frost_table)
+    if (allocated(fi_t_lake))            deallocate(fi_t_lake)
+    if (allocated(fi_lake_icefrac))      deallocate(fi_lake_icefrac)
+    if (allocated(fi_savedtke1))         deallocate(fi_savedtke1)
+    if (allocated(fi_ust_lake))          deallocate(fi_ust_lake)
+    if (allocated(fi_z0mg))              deallocate(fi_z0mg)
     if (allocated(fi_taf))               deallocate(fi_taf)
     if (allocated(fi_qaf))               deallocate(fi_qaf)
     if (allocated(fi_sabs_dir))          deallocate(fi_sabs_dir)
