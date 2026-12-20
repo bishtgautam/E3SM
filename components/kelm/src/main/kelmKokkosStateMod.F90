@@ -1945,6 +1945,8 @@ contains
     integer :: ierr, nc, np, kc, kp, c, pp, j, ireg
     integer :: sz_sno(2), sz_soi(2), sz_rad_c(2), sz_rad_p(2), sz_abs(2)
     integer , allocatable :: ib(:), ib_p(:)
+    logical  :: is_bgc
+    real(r8) :: lsai                       ! exposed leaf + stem area
     ! One correctly-shaped buffer per array shape. These are passed WHOLE.
     ! Passing a slice of an oversized buffer (b2(:,1:nlevsno)) makes gfortran
     ! build a temporary, and c_loc() of that temporary dangles by the time the
@@ -2113,13 +2115,17 @@ contains
     ! the bare-ground value on every patch, and the ground heat flux entering
     ! SoilTemperature is wrong before a single line of snow physics runs.
     !
-    ! Same rule as the init path, ELM SatellitePhenologyMod.
+    ! SP: same rule as the init path, ELM SatellitePhenologyMod (>= 0.05).
+    ! BGC: ELM VegStructUpdateMod's (> 0). Vegetation nearly buried in snow
+    ! lies between the two.
+    is_bgc = .false.
+    if (present(bgc)) is_bgc = bgc
     do kp = 1, np
-       if (fi_elai(patch_of_kpatch(kp)) + fi_esai(patch_of_kpatch(kp)) &
-           >= 0.05_r8) then
-          ib_p(kp) = 1
+       lsai = fi_elai(patch_of_kpatch(kp)) + fi_esai(patch_of_kpatch(kp))
+       if (is_bgc) then
+          ib_p(kp) = merge(1, 0, lsai > 0._r8)
        else
-          ib_p(kp) = 0
+          ib_p(kp) = merge(1, 0, lsai >= 0.05_r8)
        end if
     end do
     call kELMSetFracVegNosno(elm, ib_p, np, ierr)
