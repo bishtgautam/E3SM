@@ -77,7 +77,7 @@ module kelmMod
   use kelmHistMod           , only : kelm_hist_init, kelm_hist_step, &
                                       kelm_hist_write_if_due, &
                                       kelm_hist_final
-  use kelmLakeMod           , only : kelm_lake_init, kelm_lake_push_forcing, &
+  use kelmLakeMod           , only : kelm_lake_init, kelm_lake_apply_finidat, kelm_lake_push_forcing, &
                                       kelm_lake_clean, lake_built
   use kelmGlacierMod        , only : kelm_glacier_init, kelm_glacier_clean, &
                                       kelm_glacier_apply_finidat
@@ -895,7 +895,8 @@ contains
           ! from them, so seeding only the device would be undone one step in.
           call kelm_finidat_apply_soilprop(logunit)
           call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
-          ! Urban state too (U8 probe); lake is still a cold start (STATUS L1).
+          ! Lake, then urban state (U8 probe).
+          call kelm_lake_apply_finidat(kelm_state, logunit)
           call kelm_urban_apply_finidat(kelm_state, logunit)
           ! Glacier state (glacier plan, identical-IC probes).
           call kelm_glacier_apply_finidat(kelm_state, logunit)

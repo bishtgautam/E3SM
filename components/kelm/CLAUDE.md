@@ -242,7 +242,7 @@ the C++ layout). Stepped from `src/main/kELMUrban.cpp` by the
   push), one rank only, like the natural push. It sets both the split
   (`_soi`/`_sno`, snow reversed) and the combined ELM-ordered arrays; the
   `_p1` geometry is rebuilt from the snow every step and `t_building` is
-  diagnosed, so neither is seeded. Lake is still a cold start under finidat.
+  diagnosed, so neither is seeded. Lake is seeded by `kelm_lake_apply_finidat`.
 - **finidat seeds glacier** (`kelm_glacier_apply_finidat`, after urban), one
   rank only: snow (reversed), ice layers (split arrays), `t_grnd`, albedos
   and the SNICAR absorption factors. `_p1` geometry and `h2osoi_vol` are

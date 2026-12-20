@@ -56,6 +56,7 @@ module kelmLakeMod
   integer, public, pointer :: cell_of_klake(:)  => null()  ! (n_lake) -> 1-based local cell
 
   public :: kelm_lake_init
+  public :: kelm_lake_apply_finidat
   public :: kelm_lake_push_forcing
   public :: kelm_lake_get
   public :: kelm_lake_clean
@@ -388,6 +389,143 @@ contains
     deallocate(t, liq, ice, vol, watsat)
 
   end subroutine seed_cold_start
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_lake_apply_finidat(elm, logunit)
+    !
+    ! Overwrite the lake cold start with an ELM restart's lake state
+    ! (kelmFinidatMod). Each packed column is gathered from its subgrid
+    ! column, from arrays kelm_finidat_read has put in this rank's order.
+    !
+    !   lake     layer temperature and ice fraction, savedtke1, ust_lake, z0mg
+    !   snow     layer count and geometry, temperature, water, grain radius,
+    !            aerosol, freezing; mass, depth, effective cover
+    !   soil     temperature and water under the lake
+    !   surface  t_grnd; albedos, transmissions and the SNICAR absorption
+    !            factors the first step's radiation reads
+    ! The lake keeps ELM's layer order (LakeColumnData.h), so nothing is
+    ! flipped. ELM leaves its missing value in the snow slots above the
+    ! pack; they are zeroed, as at a cold start.
+    !
+    use kelmFinidatMod, only : finidat_read, fi_ncol, fi_npft, FI_NLEVLAK, &
+         fi_t_lake, fi_lake_icefrac, fi_savedtke1, fi_ust_lake, fi_z0mg, &
+         fi_snl, fi_t_soisno, fi_h2osoi_liq, fi_h2osoi_ice, fi_dzsno, fi_zsno, &
+         fi_zisno, fi_snw_rds, fi_qflx_snofrz_lyr, fi_snow_depth, fi_h2osno, &
+         fi_frac_sno_eff, fi_t_grnd, fi_albgrd, fi_albgri, fi_albd, fi_albi, &
+         fi_grndalb, fi_canrad, fi_flx_absdv, fi_flx_absdn, fi_flx_absiv, fi_flx_absin, &
+         fi_mss_bcphi, fi_mss_bcpho, fi_mss_ocphi, fi_mss_ocpho, &
+         fi_mss_dst1, fi_mss_dst2, fi_mss_dst3, fi_mss_dst4
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer, intent(in) :: logunit
+    integer :: k, c, j, nsno
+    real(r8), allocatable :: t(:,:), liq(:,:), ice(:,:), dz(:,:), z(:,:), zi(:,:)
+    real(r8), parameter :: missing = 1.0e30_r8     ! ELM's spval is 1e36
+    character(len=*), parameter :: subname = '(kelm_lake_apply_finidat) '
+
+    if (.not. lake_built) return
+    if (.not. finidat_read) call shr_sys_abort(subname//'ERROR: finidat not read')
+    if (fi_ncol /= num_columns .or. fi_npft /= num_patches) &
+         call shr_sys_abort(subname//'ERROR: finidat subgrid is not this rank''s')
+    if (FI_NLEVLAK /= nlevlak) call shr_sys_abort(subname//'ERROR: lake layer count')
+
+    call by_col_2d('lakecol:t_lake'      , fi_t_lake)
+    call by_col_2d('lakecol:lake_icefrac', fi_lake_icefrac)
+    call by_col_1d('lakecol:savedtke1'   , fi_savedtke1)
+    call by_col_1d('lakecol:ust_lake'    , fi_ust_lake)
+    call by_col_1d('lakecol:z0mg'        , fi_z0mg)
+    call by_col_1d('lakecol:t_grnd'      , fi_t_grnd)
+
+    call by_col_1d('lakecol:snl'         , real(fi_snl, r8))
+    call by_col_1d('lakecol:h2osno'      , fi_h2osno)
+    call by_col_1d('lakecol:snow_depth'  , fi_snow_depth)
+    call by_col_1d('lakecol:frac_sno_eff', fi_frac_sno_eff)
+    call by_col_2d('lakecol:snw_rds'        , fi_snw_rds)
+    call by_col_2d('lakecol:qflx_snofrz_lyr', fi_qflx_snofrz_lyr)
+    call by_col_2d('lakecol:mss_bcphi', fi_mss_bcphi)
+    call by_col_2d('lakecol:mss_bcpho', fi_mss_bcpho)
+    call by_col_2d('lakecol:mss_ocphi', fi_mss_ocphi)
+    call by_col_2d('lakecol:mss_ocpho', fi_mss_ocpho)
+    call by_col_2d('lakecol:mss_dst1' , fi_mss_dst1)
+    call by_col_2d('lakecol:mss_dst2' , fi_mss_dst2)
+    call by_col_2d('lakecol:mss_dst3' , fi_mss_dst3)
+    call by_col_2d('lakecol:mss_dst4' , fi_mss_dst4)
+
+    ! Combined snow and ground columns. The ground geometry is static.
+    allocate(t(n_lake,nlevtot), liq(n_lake,nlevtot), ice(n_lake,nlevtot), &
+             dz(n_lake,nlevtot), z(n_lake,nlevtot), zi(n_lake,nlevtot+1))
+    call kelm_lake_get(elm, 'lakecol:dz', dz)
+    call kelm_lake_get(elm, 'lakecol:z' , z)
+    call kelm_lake_get(elm, 'lakecol:zi', zi)
+    do k = 1, n_lake
+       c = col_of_klake(k)
+       nsno = -fi_snl(c)
+       t(k,:)   = fi_t_soisno(:,c)
+       liq(k,:) = fi_h2osoi_liq(:,c)
+       ice(k,:) = fi_h2osoi_ice(:,c)
+       t(k,1:nlevsno-nsno) = 0._r8; liq(k,1:nlevsno-nsno) = 0._r8; ice(k,1:nlevsno-nsno) = 0._r8
+       dz(k,1:nlevsno) = fi_dzsno(:,c)
+       z (k,1:nlevsno) = fi_zsno(:,c)
+       do j = 1, nlevsno           ! slot j <-> ELM zi(j - 1 - nlevsno)
+          zi(k,j) = fi_zisno(j,c)
+       end do
+    end do
+    if (any(t > missing) .or. any(liq > missing) .or. any(ice > missing)) &
+         call shr_sys_abort(subname//'ERROR: missing value in a live lake snow or soil layer')
+    call lake_set(elm, 'lakecol:t_soisno'  , t)
+    call lake_set(elm, 'lakecol:h2osoi_liq', liq)
+    call lake_set(elm, 'lakecol:h2osoi_ice', ice)
+    call lake_set(elm, 'lakecol:dz', dz)
+    call lake_set(elm, 'lakecol:z' , z)
+    call lake_set(elm, 'lakecol:zi', zi)
+
+    ! Radiation: ground (column), surface (the one patch), SNICAR factors.
+    ! Orders are kelmFinidatMod's fi_grndalb_name and fi_canrad_name.
+    call by_col_2d('lakecol:albgrd', fi_albgrd)
+    call by_col_2d('lakecol:albgri', fi_albgri)
+    call by_col_2d('lakecol:albsod', fi_grndalb(:,:,1))
+    call by_col_2d('lakecol:albsoi', fi_grndalb(:,:,2))
+    call by_col_2d('lakecol:albsnd', fi_grndalb(:,:,3))
+    call by_col_2d('lakecol:albsni', fi_grndalb(:,:,4))
+    call by_col_2d('lakecol:flx_absdv', fi_flx_absdv)
+    call by_col_2d('lakecol:flx_absdn', fi_flx_absdn)
+    call by_col_2d('lakecol:flx_absiv', fi_flx_absiv)
+    call by_col_2d('lakecol:flx_absin', fi_flx_absin)
+    call by_patch_2d('lakecol:albd', fi_albd)
+    call by_patch_2d('lakecol:albi', fi_albi)
+    call by_patch_2d('lakecol:ftdd', fi_canrad(:,:,3))
+    call by_patch_2d('lakecol:ftid', fi_canrad(:,:,4))
+    call by_patch_2d('lakecol:ftii', fi_canrad(:,:,5))
+
+    if (masterproc) then
+       c = col_of_klake(1)
+       write(logunit,*) subname,'seeded ',n_lake,' lake columns from finidat; first: snl ', &
+            fi_snl(c),' t_lake(1) ',fi_t_lake(1,c),' icefrac(1) ',fi_lake_icefrac(1,c)
+       call shr_sys_flush(logunit)
+    end if
+    deallocate(t, liq, ice, dz, z, zi)
+
+  contains
+
+    subroutine by_col_1d(name, src)
+      character(len=*), intent(in) :: name
+      real(r8), intent(in) :: src(:)
+      call lake_set(elm, name, src(col_of_klake))
+    end subroutine by_col_1d
+
+    subroutine by_col_2d(name, src)          ! src (level, column)
+      character(len=*), intent(in) :: name
+      real(r8), intent(in) :: src(:,:)
+      call lake_set(elm, name, transpose(src(:, col_of_klake)))
+    end subroutine by_col_2d
+
+    subroutine by_patch_2d(name, src)        ! src (band, patch)
+      character(len=*), intent(in) :: name
+      real(r8), intent(in) :: src(:,:)
+      call lake_set(elm, name, transpose(src(:, patch_of_klake)))
+    end subroutine by_patch_2d
+
+  end subroutine kelm_lake_apply_finidat
 
   !-----------------------------------------------------------------------
   subroutine push_history_weights(elm, logunit)
