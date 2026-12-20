@@ -427,6 +427,39 @@ cascade, RD nutrient competition, CH4, no crop, no FATES). Needs fparamfile
 (ELM's clm_params for the case) and fsoilordercon.
 </entry>
 
+<entry id="kelm_use_crop"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+Prognostic crop model: ELM's use_crop with create_crop_landunit. Needs
+kelm_use_bgc. Set by the CNPRDCTCBC-CROP compsets. Being ported (crop plan
+2026-12-20); init aborts until the crop surface exists.
+</entry>
+
+<entry id="irrigate"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+ELM's irrigate: keep the irrigated crop functional types as their own
+patches and irrigate them (one-way: the water is not taken from a river
+model). With .false. each irrigated CFT is merged into its rainfed
+partner, as ELM does. Only with kelm_use_crop.
+</entry>
+
+<entry id="kelm_crop_skip_zero_weight"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+Crop landunits get a column and patch for every crop functional type the
+model knows, whatever its weight, as ELM creates them (a transient land-use
+run may give an absent type weight later). With .true. the zero-weight ones
+are not allocated, to save memory in constant land-use runs. A restart
+written with one setting cannot be read with the other.
+</entry>
+
 <entry id="fsoilordercon"
        type="char*256"
        category="kelm"
