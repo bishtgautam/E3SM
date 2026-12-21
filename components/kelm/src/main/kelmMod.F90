@@ -24,6 +24,7 @@ module kelmMod
   use kelmIO      , only : kelm_pio_init, kelm_read_domain
   use kelmTimerMod, only : kelm_t_start, kelm_t_stop
   use kelmSurfdataMod, only : kelm_read_surfdata, kelm_read_surfdata_bgc, kelm_surfdata_clean, &
+                               kelm_read_surfdata_crop, pct_cft, nfert_cft, pfert_cft, &
                                surfdata_read, numurbl, natpft, nlevsoi, &
                                pct_natveg, pct_crop, pct_lake, pct_wetland, &
                                pct_glacier, pct_urban
@@ -32,7 +33,10 @@ module kelmMod
                                num_patches, lun_itype, col_landunit, &
                                istsoil, isturb_tbd, isturb_hd, isturb_md, &
                                num_landunits_global, num_columns_global, &
-                               num_patches_global, run_zero_weight_urban, use_single_pft
+                               num_patches_global, run_zero_weight_urban, use_single_pft, &
+                               create_crop_landunit, crop_skip_zero_weight, &
+                               sg_cft_lb => cft_lb, sg_cft_ub => cft_ub
+  use kelmCropMod        , only : kelm_crop_weights_init, kelm_crop_clean
   use kelmSurfaceStateMod, only : kelm_surface_state_init, &
                                    kelm_surface_state_clean
   use kelmFilterMod      , only : kelm_build_filters, kelm_filters_clean
@@ -692,10 +696,13 @@ contains
     ! the paramfile, before the surface data and subgrid that depend on it.
     if (len_trim(fparamfile) > 0) then
        call kelm_pftvarcon_init(logunit, fparamfile, kelm_use_crop)
-       ! After the PFT set, so a crop case logs its table before it stops.
-       if (kelm_use_crop) &
-          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the prognostic crop model is being ported'// &
-               ' (crop plan C4-C9) and cannot run yet')
+       ! ELM: create_crop_landunit = use_crop (namelist default), with
+       ! elm_varpar's CFT bounds.
+       create_crop_landunit  = kelm_use_crop
+       crop_skip_zero_weight = kelm_crop_skip_zero_weight
+       sg_cft_lb = pftset%cft_lb
+       sg_cft_ub = pftset%cft_ub
+       if (.not. kelm_use_crop) sg_cft_ub = sg_cft_lb - 1
     else if (kelm_use_bgc) then
        call shr_sys_abort(subname//' ERROR: BGC mode needs fparamfile')
     end if
@@ -709,9 +716,20 @@ contains
                                 read_soil_albedo=use_surfdata_soil_albedo, &
                                 read_pft_type=use_single_pft)
        if (kelm_use_bgc) call kelm_read_surfdata_bgc(logunit, fsurdat, natural_id_cells_owned)
+       if (kelm_use_crop) then
+          call kelm_read_surfdata_crop(logunit, fsurdat, natural_id_cells_owned)
+          call kelm_crop_weights_init(logunit, irrigate, num_cells_owned, pct_cft, nfert_cft, pfert_cft)
+       end if
        call kelm_t_stop('kelm_read_surfdata')
        call kelm_report_composition(logunit)
        call kelm_build_subgrid(logunit, num_cells_owned)
+       if (kelm_use_crop) then
+          call kelm_report_crop_subgrid(logunit)
+          ! After the crop subgrid is built and logged (crop plan C4), so a
+          ! crop case can be checked against ELM's cols1d/pfts1d before it stops.
+          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface is being ported'// &
+               ' (crop plan C4-C9) and cannot run yet')
+       end if
        ! ELM's subgrid summary (decompInitMod.F90), for the lines kELM has:
        ! no topounits, cohorts, clumps or per-level gsMaps.
        if (masterproc) then
@@ -1581,6 +1599,7 @@ contains
     call kelm_surface_state_clean()
     call kelm_filters_clean()
     call kelm_subgrid_clean()
+    call kelm_crop_clean()
     call kelm_pftvarcon_clean()
     call kelm_surfdata_clean()
 
@@ -1723,5 +1742,36 @@ contains
        end do
     end do
   end subroutine log_bgc_balance_terms
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_report_crop_subgrid(logunit)
+    !
+    ! Crop mode (crop plan C4): every crop column and patch on this rank, in
+    ! subgrid order, as ELM's restart lists them (cols1d_ityp, cols1d_wtlunit,
+    ! pfts1d_itypveg, pfts1d_active), for the comparison with ELM.
+    !
+    use kelmSubgridMod, only : istcrop, col_itype, col_wtlunit, lun_gridcell, lun_wtgcell, &
+                               patch_column, patch_itype, patch_wtcol
+    implicit none
+    integer, intent(in) :: logunit
+    integer :: c, p, l, ncrop
+    logical :: act
+
+    ncrop = 0
+    do p = 1, num_patches
+       c = patch_column(p)
+       l = col_landunit(c)
+       if (lun_itype(l) /= istcrop) cycle
+       ncrop = ncrop + 1
+       ! ELM: is_active_l (wtgcell > 0) and is_active_c (wtlunit > 0); is_active_p (wtcol > 0)
+       act = lun_wtgcell(l) > 0.0_r8 .and. col_wtlunit(c) > 0.0_r8 .and. patch_wtcol(p) > 0.0_r8
+       write(logunit,'(a,i4,a,i6,a,i6,a,i4,a,i5,a,i3,a,es24.16,a,es24.16,a,l2)') &
+            ' (kelm_crop_subgrid) rank ',iam,' patch ',p,' column ',c,' cell ',lun_gridcell(l), &
+            ' ctype ',col_itype(c),' pft ',patch_itype(p),' wtgcell ',lun_wtgcell(l), &
+            ' wtlunit ',col_wtlunit(c),' active ',act
+    end do
+    write(logunit,*) '(kelm_crop_subgrid) rank ',iam,' crop patches ',ncrop
+    call shr_sys_flush(logunit)
+  end subroutine kelm_report_crop_subgrid
 
 end module kelmMod

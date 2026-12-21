@@ -8,17 +8,23 @@ program pftvarcon_replay
   !   2. the 25-PFT default table (clm_params_c211124.nc), use_crop off;
   !   3. a user-defined, reordered table (ELM's data-driven branch);
   !   4. layouts that must abort: CFTs not in one block, an unpaired
-  !      irrigated CFT, a CFT merged into a natural PFT.
+  !      irrigated CFT, a CFT merged into a natural PFT;
+  !   5. kelmCropWeightsKernelMod (crop plan C4) on smallville's PCT_CFT
+  !      and NFERT (surfdata_1x1_smallvilleIA_mp50_simyr2000_c230905.nc),
+  !      irrigate off and on, against the weights in ELM's restarts of the
+  !      smallville_crop_{noirr,irr} twins (cols1d_wtlunit, 2026-12-20).
   ! Expected values are ELM's: pftconrd's PFT_DEFAULT constants
   ! (npcropmin = ncorn ...) and elm_varpar_init's sizes.
   !
   !   gfortran -I<moddir> share/util/shr_kind_mod.F90 \
-  !     src/main/kelmPftvarconKernelMod.F90 tools/pftvarcon_replay.F90
+  !     src/main/kelmPftvarconKernelMod.F90 src/main/kelmCropWeightsKernelMod.F90 \
+  !     tools/pftvarcon_replay.F90
   !   ./a.out        (exit 0 and "ALL PASS", else the failing checks)
   !-----------------------------------------------------------------------
 
   use shr_kind_mod          , only : r8 => shr_kind_r8
   use kelmPftvarconKernelMod
+  use kelmCropWeightsKernelMod
 
   implicit none
 
@@ -27,6 +33,7 @@ program pftvarcon_replay
   character(len=256) :: err
   real(r8) :: crop51(0:50), percrop51(0:50), irr51(0:50), zero51(0:50)
   integer :: merge51(0:50), i
+  real(r8) :: pct(1,36), nf(1,36), pf(1,36), wt(1,15:50), fn(1,15:50), fp(1,15:50)
 
   crop51 = 0._r8; crop51(15:40) = 1._r8
   percrop51 = 0._r8; percrop51(41:50) = 1._r8
@@ -147,6 +154,44 @@ program pftvarcon_replay
                              zero51, zero51, zero51, .false., zero51, .false., merge51, .true., .true., s, err)
   call expect_err('51 crop bad irrigated', err)
 
+  ! ---- 5. crop weights on smallville (irrigate off, then on) ----
+  call kelm_pftvarcon_derive(51, expected_pftnames, crop51, percrop51, irr51, zero51, zero51, zero51, &
+                             .false., zero51, .false., merge51, .true., .true., s, err)
+  pct = 0._r8
+  pct(1,1:10) = [0._r8, 0._r8, 30._r8, 5._r8, 24._r8, 6._r8, 13._r8, 7._r8, 7._r8, 8._r8]
+  nf = 0._r8
+  nf(1,1:12) = [0._r8, 0._r8, 18.22008_r8, 18.22008_r8, 6.523652_r8, 6.523652_r8, 6.523652_r8, &
+                6.523652_r8, 22.35805_r8, 22.35805_r8, 4.744192e-05_r8, 4.744192e-05_r8]
+  pf = 0._r8
+  call kelm_crop_weights(s, .false., 1, pct, nf, pf, wt, fn, fp, err)
+  call expect_ok('smallville noirr', err)
+  ! ELM noirr restart: corn 0.35, scereal 0.30, wcereal 0.20, soybean 0.15
+  call req('smallville noirr wt(17)', wt(1,17), 0.35_r8)
+  call req('smallville noirr wt(19)', wt(1,19), 0.30_r8)
+  call req('smallville noirr wt(21)', wt(1,21), 0.20_r8)
+  call req('smallville noirr wt(23)', wt(1,23), 0.15_r8)
+  call req('smallville noirr wt(18)', wt(1,18), 0._r8)
+  call req('smallville noirr sum', sum(wt(1,:)), 1._r8)
+  call req('smallville noirr nfert(17)', fn(1,17), 18.22008_r8)
+  call kelm_crop_weights(s, .true., 1, pct, nf, pf, wt, fn, fp, err)
+  call expect_ok('smallville irr', err)
+  call req('smallville irr wt(17)', wt(1,17), 0.30_r8)
+  call req('smallville irr wt(18)', wt(1,18), 0.05_r8)
+  call req('smallville irr wt(24)', wt(1,24), 0.08_r8)
+  ! a merged-away CFT: 25 (cotton... folds into 19); its weight moves, its fertilizer averages in
+  pct(1,:) = 0._r8; pct(1,3) = 50._r8; pct(1,11) = 50._r8   ! corn 17 and 25 (-> 19)
+  nf(1,:) = 0._r8; nf(1,11) = 4._r8; nf(1,5) = 2._r8        ! 25: 4, scereal 19: 2 (weight 0)
+  call kelm_crop_weights(s, .false., 1, pct, nf, pf, wt, fn, fp, err)
+  call expect_ok('merge 25', err)
+  call req('merge 25 wt(19)', wt(1,19), 0.5_r8)
+  call req('merge 25 wt(25)', wt(1,25), 0._r8)
+  call req('merge 25 nfert(19)', fn(1,19), 4._r8)
+  call req('merge 25 nfert(25)', fn(1,25), 0._r8)
+  ! sums not 100 must abort
+  pct(1,:) = 0._r8; pct(1,3) = 99._r8
+  call kelm_crop_weights(s, .false., 1, pct, nf, pf, wt, fn, fp, err)
+  call expect_err('pct_cft sum 99', err)
+
   if (nfail == 0) then
      write(*,'(a)') 'ALL PASS'
   else
@@ -164,6 +209,15 @@ contains
        nfail = nfail + 1
     end if
   end subroutine ieq
+
+  subroutine req(what, got, want)
+    character(len=*), intent(in) :: what
+    real(r8), intent(in) :: got, want
+    if (abs(got - want) > 1.e-14_r8) then
+       write(*,'(a,a,es24.16,a,es24.16)') 'FAIL ', what, got, ' want ', want
+       nfail = nfail + 1
+    end if
+  end subroutine req
 
   subroutine leq(what, got, want)
     character(len=*), intent(in) :: what

@@ -85,6 +85,12 @@ module kelmSurfdataMod
   real(r8), public, pointer :: pct_glacier(:)   => null()  ! (ncells)
   real(r8), public, pointer :: pct_urban(:,:)   => null()  ! (ncells, numurbl)
   real(r8), public, pointer :: pct_nat_pft(:,:) => null()  ! (ncells, natpft)
+  ! Crop mode (crop plan C4): the crop landunit's composition, as on the file.
+  ! PCT_CFT is a percentage of the crop landunit; NFERT/PFERT are g/m2/yr.
+  integer , public          :: ncft = 0                    ! the file's cft dimension
+  real(r8), public, pointer :: pct_cft(:,:)     => null()  ! (ncells, ncft)
+  real(r8), public, pointer :: nfert_cft(:,:)   => null()  ! (ncells, ncft) ELM: NFERT
+  real(r8), public, pointer :: pfert_cft(:,:)   => null()  ! (ncells, ncft) ELM: PFERT
 
   !--------------------------------------------------------------------------
   ! Lake parameters (plan Stage 6.5, L1), with ELM's fallbacks where the file
@@ -218,6 +224,7 @@ module kelmSurfdataMod
   public :: kelm_read_surfdata
   public :: kelm_read_surfdata_bgc
   public :: kelm_surfdata_clean
+  public :: kelm_read_surfdata_crop
 
 contains
 
@@ -876,6 +883,74 @@ contains
   end subroutine kelm_read_surfdata_bgc
 
   !-----------------------------------------------------------------------
+  subroutine kelm_read_surfdata_crop(iulog, fname, cell_ids)
+    !
+    ! !DESCRIPTION:
+    ! Crop mode (crop plan C4): PCT_CFT (required) and NFERT / PFERT (zero
+    ! where absent, with ELM's warning). ELM: surfrdMod :: surfrd_cftformat.
+    ! After kelm_read_surfdata, whose grid convention this reuses.
+    !
+    implicit none
+    integer         , intent(in) :: iulog
+    character(len=*), intent(in) :: fname
+    integer         , intent(in) :: cell_ids(:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status, ncells, ngrid
+    character(len=*), parameter :: subname = 'kelm_read_surfdata_crop'
+
+    ncells = size(cell_ids)
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    if (structured) then
+       ngrid = nlon_s * nlat_s
+    else
+       ngrid = get_dimlen(ncid, fname, 'gridcell')
+    end if
+    if (.not. has_dim(ncid, 'cft')) then
+       call shr_sys_abort(subname//' ERROR: '//trim(fname)//' has no cft dimension; '// &
+            'the crop model needs a surface dataset with PCT_CFT')
+    end if
+    ncft = get_dimlen(ncid, fname, 'cft')
+    allocate(pct_cft(ncells, ncft), nfert_cft(ncells, ncft), pfert_cft(ncells, ncft))
+    call read_gc_real2d(ncid, fname, 'PCT_CFT', ngrid, ncft, cell_ids, pct_cft)
+    call read_gc_real2d_opt(iulog, ncid, fname, 'NFERT', ngrid, ncft, cell_ids, nfert_cft)
+    call read_gc_real2d_opt(iulog, ncid, fname, 'PFERT', ngrid, ncft, cell_ids, pfert_cft)
+    call pio_closefile(ncid)
+    if (masterproc .and. ncells > 0) then
+       write(iulog,*) subname,': cft = ',ncft,'; cell 1 PCT_CROP ',pct_crop(1), &
+            ' sum(PCT_CFT) ',sum(pct_cft(1,:))
+    end if
+
+  end subroutine kelm_read_surfdata_crop
+
+  !-----------------------------------------------------------------------
+  subroutine read_gc_real2d_opt(iulog, ncid, fname, varname, ngrid, nsecond, cell_ids, out)
+    !
+    ! As read_gc_real2d; an absent variable gives zeros and ELM's warning
+    ! (surfrd_cftformat: "NFERT NOT on surfdata file zero out").
+    !
+    implicit none
+    integer          , intent(in)    :: iulog
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname, varname
+    integer          , intent(in)    :: ngrid, nsecond
+    integer          , intent(in)    :: cell_ids(:)
+    real(r8)         , intent(inout) :: out(:,:)
+    integer :: varid, status
+
+    call pio_seterrorhandling(ncid, PIO_BCAST_ERROR)
+    status = pio_inq_varid(ncid, trim(varname), varid)
+    call pio_seterrorhandling(ncid, PIO_INTERNAL_ERROR)
+    if (status == PIO_NOERR) then
+       call read_gc_real2d(ncid, fname, varname, ngrid, nsecond, cell_ids, out)
+    else
+       out(:,:) = 0.0_r8
+       if (masterproc) write(iulog,*) ' WARNING: ',trim(varname),' NOT on surfdata file zero out'
+    end if
+  end subroutine read_gc_real2d_opt
+
+  !-----------------------------------------------------------------------
   subroutine read_gc_real1d(ncid, fname, varname, ngrid, cell_ids, out)
     !
     ! !DESCRIPTION:
@@ -1133,6 +1208,8 @@ contains
     if (associated(bgc_gdp)) deallocate(bgc_gdp, bgc_peatf, bgc_abm, bgc_soilorder, &
                                         bgc_labp, bgc_secp, bgc_occp, bgc_prip)
     if (associated(pct_crop))    deallocate(pct_crop)
+    if (associated(pct_cft))     deallocate(pct_cft, nfert_cft, pfert_cft)
+    ncft = 0
     if (associated(pct_lake))    deallocate(pct_lake)
     if (associated(lakedepth_in)) deallocate(lakedepth_in)
     if (associated(etalake_in))   deallocate(etalake_in)

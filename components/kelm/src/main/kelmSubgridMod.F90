@@ -30,8 +30,14 @@ module kelmSubgridMod
   !   istdlak     lake         only where weight > 0 (no dynamic expansion)
   !   istwet      wetland      only where weight > 0
   !   istice      glacier      only where weight > 0
-  !   istcrop                  only if create_crop_landunit; not in SP mode, and
-  !                            ELM then requires PCT_CROP == 0 everywhere.
+  !   istcrop     crop         only if create_crop_landunit (kelm_use_crop), in
+  !                            EVERY gridcell, with one column and one patch
+  !                            per CFT (cft_lb..cft_ub) whatever their weight
+  !                            (ELM: set_landunit_crop_noncompete). Second in
+  !                            the order, after natural vegetation.
+  !                            kelm_crop_skip_zero_weight (kELM-only) drops
+  !                            the zero-weight ones. Without a crop landunit
+  !                            ELM requires PCT_CROP == 0 everywhere.
   !
   ! GLACIER: built into the subgrid so the comparison against ELM stays valid,
   ! but no physics will run on it -- glacier is out of scope (STATUS.md §F). Do
@@ -43,6 +49,7 @@ module kelmSubgridMod
   use shr_kind_mod    , only : r8 => shr_kind_r8
   use shr_sys_mod     , only : shr_sys_abort, shr_sys_flush
   use kelmSpmdMod    , only : masterproc, iam, mpicom_lnd
+  use kelmCropMod    , only : wt_cft, crop_weights_set
   use kelmSurfdataMod, only : numurbl, natpft, &
                                pct_natveg, pct_crop, pct_lake, pct_wetland, &
                                pct_glacier, pct_urban, pct_nat_pft, urban_region_id, &
@@ -91,6 +98,12 @@ module kelmSubgridMod
   ! allocated at all (ELM allocates them at zero weight, inactive, so the
   ! physics is the same). .false.: all natpft patches, as ELM.
   logical, public :: use_single_pft = .false.
+
+  ! ELM's create_crop_landunit (= use_crop in kELM), and kELM's switch to
+  ! leave out zero-weight crop columns (crop plan §2.2). Set by kelmMod.
+  logical, public :: create_crop_landunit = .false.
+  logical, public :: crop_skip_zero_weight = .false.
+  integer, public :: cft_lb = 0, cft_ub = -1   ! ELM: elm_varpar, set with the flag
 
   !--------------------------------------------------------------------------
   ! Subgrid, for the cells this rank owns
@@ -143,8 +156,11 @@ contains
     ! and SP mode has none. Anything else means this dataset needs crop support
     ! that does not exist here, and silently folding the area elsewhere would
     ! change the land surface.
-    if (any(pct_crop(1:ncells) > 0.0_r8)) then
+    if (.not. create_crop_landunit .and. any(pct_crop(1:ncells) > 0.0_r8)) then
        call shr_sys_abort(subname//' ERROR: PCT_CROP > 0 but kELM has no crop landunit')
+    end if
+    if (create_crop_landunit .and. .not. crop_weights_set) then
+       call shr_sys_abort(subname//' ERROR: crop landunit requested before the CFT weights')
     end if
 
     call count_subgrid(ncells, num_landunits, num_columns, num_patches)
@@ -362,12 +378,41 @@ contains
   end function urban_landunit_exists
 
   !-----------------------------------------------------------------------
+  logical function crop_landunit_exists(g)
+    !
+    ! ELM: subgridMod, a crop landunit in every gridcell when
+    ! create_crop_landunit. With kelm_crop_skip_zero_weight, only where
+    ! PCT_CROP > 0.
+    !
+    implicit none
+    integer, intent(in) :: g
+
+    crop_landunit_exists = create_crop_landunit
+    if (crop_landunit_exists .and. crop_skip_zero_weight) &
+       crop_landunit_exists = pct_crop(g) > 0.0_r8
+  end function crop_landunit_exists
+
+  !-----------------------------------------------------------------------
+  logical function crop_column_exists(g, m)
+    !
+    ! ELM: every CFT cft_lb..cft_ub gets a column. With
+    ! kelm_crop_skip_zero_weight, only CFTs of nonzero weight after the
+    ! merge and fold (kelmCropMod).
+    !
+    implicit none
+    integer, intent(in) :: g, m
+
+    crop_column_exists = .true.
+    if (crop_skip_zero_weight) crop_column_exists = wt_cft(g, m) > 0.0_r8
+  end function crop_column_exists
+
+  !-----------------------------------------------------------------------
   subroutine count_subgrid(ncells, nlun, ncol, npat)
     !
     implicit none
     integer, intent(in)  :: ncells
     integer, intent(out) :: nlun, ncol, npat
-    integer :: g, u
+    integer :: g, u, m
 
     nlun = 0; ncol = 0; npat = 0
 
@@ -379,6 +424,16 @@ contains
           npat = npat + 1
        else
           npat = npat + natpft
+       end if
+       ! crop: see crop_landunit_exists / crop_column_exists
+       if (crop_landunit_exists(g)) then
+          nlun = nlun + 1
+          do m = cft_lb, cft_ub
+             if (crop_column_exists(g, m)) then
+                ncol = ncol + 1
+                npat = npat + 1
+             end if
+          end do
        end if
        ! urban x3: see urban_landunit_exists
        do u = 1, 3
@@ -444,7 +499,27 @@ contains
        end if
     end do
 
-    ! ---- 2. urban, one landunit type at a time ----
+    ! ---- 2. crop (every gridcell, ELM: set_landunit_crop_noncompete) ----
+    do g = 1, ncells
+       if (.not. crop_landunit_exists(g)) cycle
+       nl = nl + 1
+       lun_gridcell(nl) = g
+       lun_itype(nl)    = istcrop
+       lun_wtgcell(nl)  = pct_crop(g) / 100.0_r8
+       do m = cft_lb, cft_ub
+          if (.not. crop_column_exists(g, m)) cycle
+          nc = nc + 1
+          col_landunit(nc) = nl
+          col_itype(nc)    = istcrop*100 + m   ! ELM: ctype = istcrop*100 + m
+          col_wtlunit(nc)  = wt_cft(g, m)
+          np = np + 1
+          patch_column(np) = nc
+          patch_itype(np)  = m
+          patch_wtcol(np)  = 1.0_r8
+       end do
+    end do
+
+    ! ---- 3. urban, one landunit type at a time ----
     do u = 1, 3
        select case (u)
        case (1); ltype = isturb_tbd
@@ -464,7 +539,7 @@ contains
        end do
     end do
 
-    ! ---- 3. lake, then wetland, then glacier ----
+    ! ---- 4. lake, then wetland, then glacier ----
     do g = 1, ncells
        if (pct_lake(g) > 0.0_r8) &
             call add_simple_landunit(g, istdlak, pct_lake(g), nl, nc, np)
