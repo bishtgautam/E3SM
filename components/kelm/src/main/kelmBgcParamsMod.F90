@@ -337,6 +337,23 @@ contains
        where (woody == 2._r8) taper = 10._r8
     end if
     call putn(elm, 'vp%taper', taper)
+    ! The prognostic-crop branch of VegStructUpdate: iscft, laimx, ztopmx
+    ! and ELM's tsai/tlai (0.1 for corn, miscanthus and switchgrass, 0.2
+    ! for the other CFTs). Unused where iscft is 0.
+    do k = 0, npft-1
+       v(k) = merge(1._r8, 0._r8, pftset%iscft(k))
+    end do
+    call putn(elm, 'vp%iscft', v)
+    call get_or(ncid, fparamfile, 'laimx', 0._r8, v)
+    call putn(elm, 'vp%laimx', v)
+    call get_or(ncid, fparamfile, 'ztopmx', 0._r8, v)
+    call putn(elm, 'vp%ztopmx', v)
+    v = 0.2_r8
+    do k = 0, npft-1
+       if (any(k == [pftset%ncorn, pftset%ncornirrig, pftset%nmiscanthus, pftset%nmiscanthusirrig, &
+            pftset%nswitchgrass, pftset%nswitchgrassirrig])) v(k) = 0.1_r8
+    end do
+    call putn(elm, 'vp%sai_lai', v)
     call getv(ncid, fparamfile, 'rootprof_beta', v)
     call putn(elm, 'pft%rootprof_beta', v)
     call pio_closefile(ncid)
