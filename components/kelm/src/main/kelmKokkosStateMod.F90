@@ -49,7 +49,7 @@ module kelmKokkosStateMod
                                lun_gridcell, lun_itype, col_landunit, &
                                col_itype, patch_column, patch_itype, &
                                istsoil, istcrop, isturb_tbd, isturb_hd, isturb_md, &
-                               patch_wtcol
+                               patch_wtcol, lun_wtgcell, col_wtlunit
   use kelmSurfaceStateMod , only : surface_state_built, patch_lai, patch_sai, &
                                     patch_height_top, &
                                col_soil_color, col_albsat, col_albdry, col_pct_clay
@@ -200,6 +200,7 @@ module kelmKokkosStateMod
 
   public :: kelm_kokkos_state_init
   public :: kelm_kokkos_select_soil_surface
+  public :: kelm_kokkos_push_crop_hist_weights
   public :: kelm_kokkos_check_map_invariants
   public :: kelm_kokkos_seed_topology
   public :: kelm_kokkos_seed_state
@@ -362,6 +363,84 @@ contains
     itmp = n_kokkos_patch; n_kokkos_patch = n_crop_patch; n_crop_patch = itmp
     soil_surface_selected = surface
   end subroutine kelm_kokkos_select_soil_surface
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_push_crop_hist_weights(elm, logunit)
+    !
+    ! The crop landunit's place in the history and lnd2atm cell means (crop
+    ! plan C5): per packed natural column (one per cell), the cell's ACTIVE
+    ! crop columns and patches with their weight on the cell -- ELM's
+    ! wtgcell, the landunit weight times the column (and patch) weight. A
+    ! zero-weight column carries nothing into ELM's c2g and is left out.
+    ! Needs the natural landunit weights pushed first (lake, urban or
+    ! glacier init; kelm_hist_init pushes them when none of those did).
+    !
+    use kelm_mod, only : kELMHistorySetCropWeights
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer, intent(in) :: logunit
+    integer :: kc, k, c, p, g, ncell, nci, npi, ierr
+    integer , allocatable :: kc_of_cell(:), cptr(:), cidx(:), pptr(:), pidx(:), ncol(:), npch(:)
+    real(r8), allocatable :: cwt(:), pwt(:)
+    real(r8) :: w
+    character(len=*), parameter :: subname = '(kelm_kokkos_push_crop_hist_weights) '
+
+    call require_built(subname)
+    if (soil_surface_selected /= 0) call shr_sys_abort(subname//'ERROR: crop surface selected')
+    ncell = maxval(lun_gridcell(1:num_landunits))
+    allocate(kc_of_cell(ncell), ncol(n_kokkos_col), npch(n_kokkos_col))
+    kc_of_cell = -1; ncol = 0; npch = 0
+    do kc = 1, n_kokkos_col
+       kc_of_cell(lun_gridcell(col_landunit(col_of_kcol(kc)))) = kc
+    end do
+    ! Count, then fill, the active crop columns and patches per cell.
+    do k = 1, n_crop_col
+       c = col_of_kcrop(k); g = lun_gridcell(col_landunit(c))
+       if (kc_of_cell(g) < 0) call shr_sys_abort(subname//'ERROR: a crop cell has no natural column')
+       if (lun_wtgcell(col_landunit(c))*col_wtlunit(c) > 0._r8) ncol(kc_of_cell(g)) = ncol(kc_of_cell(g)) + 1
+    end do
+    do k = 1, n_crop_patch
+       p = patch_of_kcropp(k); c = patch_column(p); g = lun_gridcell(col_landunit(c))
+       if (lun_wtgcell(col_landunit(c))*col_wtlunit(c)*patch_wtcol(p) > 0._r8) &
+            npch(kc_of_cell(g)) = npch(kc_of_cell(g)) + 1
+    end do
+    allocate(cptr(n_kokkos_col+1), pptr(n_kokkos_col+1))
+    cptr(1) = 0; pptr(1) = 0
+    do kc = 1, n_kokkos_col
+       cptr(kc+1) = cptr(kc) + ncol(kc)
+       pptr(kc+1) = pptr(kc) + npch(kc)
+    end do
+    nci = cptr(n_kokkos_col+1); npi = pptr(n_kokkos_col+1)
+    allocate(cidx(max(nci,1)), cwt(max(nci,1)), pidx(max(npi,1)), pwt(max(npi,1)))
+    ncol = 0; npch = 0
+    do k = 1, n_crop_col
+       c = col_of_kcrop(k); g = lun_gridcell(col_landunit(c)); kc = kc_of_cell(g)
+       w = lun_wtgcell(col_landunit(c))*col_wtlunit(c)
+       if (w > 0._r8) then
+          ncol(kc) = ncol(kc) + 1
+          cidx(cptr(kc) + ncol(kc)) = k - 1
+          cwt (cptr(kc) + ncol(kc)) = w
+       end if
+    end do
+    do k = 1, n_crop_patch
+       p = patch_of_kcropp(k); c = patch_column(p); g = lun_gridcell(col_landunit(c)); kc = kc_of_cell(g)
+       w = lun_wtgcell(col_landunit(c))*col_wtlunit(c)*patch_wtcol(p)
+       if (w > 0._r8) then
+          npch(kc) = npch(kc) + 1
+          pidx(pptr(kc) + npch(kc)) = k - 1
+          pwt (pptr(kc) + npch(kc)) = w
+       end if
+    end do
+    call kELMHistorySetCropWeights(elm, cptr, cidx, cwt, nci, pptr, pidx, pwt, npi, &
+                                   n_kokkos_col, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistorySetCropWeights failed')
+    if (masterproc) then
+       write(logunit,*) subname,'crop in the cell means: ',nci,' active columns, ',npi, &
+            ' active patches; first cell crop weight ',sum(cwt(1:cptr(2)))
+       call shr_sys_flush(logunit)
+    end if
+    deallocate(kc_of_cell, ncol, npch, cptr, pptr, cidx, cwt, pidx, pwt)
+  end subroutine kelm_kokkos_push_crop_hist_weights
 
   !-----------------------------------------------------------------------
   logical function is_urban(ltype)

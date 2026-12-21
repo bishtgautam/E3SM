@@ -590,6 +590,9 @@ contains
        if (it /= noveg) then
           if (vp_evergreen(it) == 1._r8) then
              leaf(kp) = 1._r8
+          else if (is_cft(it)) then
+             ! ELM VegetationDataType veg_cs%InitCold: prognostic crop types
+             ! start bare (no leaf or storage carbon), planted later.
           else
              leaf_st(kp) = 1._r8
           end if
@@ -629,6 +632,15 @@ contains
     if (len_trim(dump_file) > 0) call kelm_bgc_dump_registry(elm, dump_file)
 
   contains
+
+    logical function is_cft(itype)
+      use kelmPftvarconMod, only : pftset, pftset_read
+      integer, intent(in) :: itype
+      is_cft = .false.
+      if (.not. pftset_read) return
+      if (itype < lbound(pftset%iscft,1) .or. itype > ubound(pftset%iscft,1)) return
+      is_cft = pftset%iscft(itype)
+    end function is_cft
 
     subroutine fill(name, val)
       character(len=*), intent(in) :: name

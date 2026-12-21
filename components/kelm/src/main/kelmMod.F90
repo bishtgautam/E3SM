@@ -85,7 +85,7 @@ module kelmMod
   use kelmLakeMod           , only : kelm_lake_init, kelm_lake_apply_finidat, kelm_lake_push_forcing, &
                                       kelm_lake_clean, lake_built
   use kelmGlacierMod        , only : kelm_glacier_init, kelm_glacier_clean, &
-                                      kelm_glacier_apply_finidat
+                                      kelm_glacier_apply_finidat, glacier_built
   use kelmUrbanMod          , only : kelm_urban_init, kelm_urban_diag_dump, &
                                       kelm_urban_clean, urban_built, kelm_urban_diag_step, &
                                       kelm_urban_apply_finidat
@@ -98,6 +98,7 @@ module kelmMod
                                       any_kernel_active, NKERNEL, kernel_name
   use kelmKokkosStateMod    , only : kelm_kokkos_state_init, n_crop_col, n_crop_patch, &
                                       kelm_kokkos_select_soil_surface, &
+                                      kelm_kokkos_push_crop_hist_weights, &
                                       kelm_kokkos_check_map_invariants, &
                                       kelm_kokkos_seed_topology, &
                                       kelm_kokkos_seed_state, &
@@ -1019,20 +1020,11 @@ contains
           ! need dtime get their crop pass in kelm_run (crop_first_step).
           call kELMSetCropStepActive(kelm_state, .true., ierr_kelm)
           if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMSetCropStepActive')
-       end if
-       if (kelm_use_crop) then
-          ! The step runs on crop (C5), but lnd2atm, history and the
-          ! balance checks do not count it yet. KELM_CROP_DEV=1 runs anyway,
-          ! for development only.
-          block
-            character(len=8) :: dev
-            integer :: dlen
-            call get_environment_variable('KELM_CROP_DEV', dev, dlen)
-            if (dlen == 0) call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface'// &
-                 ' is being ported (crop plan C5-C9) and cannot run yet')
-            if (masterproc) write(logunit,*) subname,'WARNING: KELM_CROP_DEV set; crop runs '// &
-                 'but is not in lnd2atm or history'
-          end block
+          ! Crop in the history and lnd2atm cell means. The natural
+          ! landunit weights they start from are pushed by lake, urban or
+          ! glacier init; push them here when none of those ran.
+          if (.not. (lake_built .or. urban_built .or. glacier_built)) call push_natural_hist_weights()
+          call kelm_kokkos_push_crop_hist_weights(kelm_state, logunit)
        end if
 
        ! Every kernel runs; there is no namelist switch. The library can
@@ -1206,6 +1198,36 @@ contains
     end if
 
   end subroutine kelm_report_composition
+
+  !-----------------------------------------------------------------------
+  subroutine push_natural_hist_weights()
+    !
+    ! The natural landunit's weight on each cell, for the cell means, when no
+    ! lake, urban or glacier init pushed it (crop plan C5: a natural+crop
+    ! cell). No lake column.
+    !
+    use kelmSubgridMod    , only : num_landunits, lun_itype, lun_wtgcell, lun_gridcell, &
+                                   col_landunit, istsoil
+    use kelmKokkosStateMod, only : col_of_kcol
+    use kelm_mod          , only : kELMHistorySetLandunitWeights
+    implicit none
+    integer :: kc, l, ierr
+    integer , allocatable :: lake_of(:)
+    real(r8), allocatable :: wn(:), wl(:), wn_cell(:)
+    allocate(lake_of(n_kokkos_col), wn(n_kokkos_col), wl(n_kokkos_col), &
+             wn_cell(maxval(lun_gridcell(1:num_landunits))))
+    wn_cell = 0._r8
+    do l = 1, num_landunits
+       if (lun_itype(l) == istsoil) wn_cell(lun_gridcell(l)) = lun_wtgcell(l)
+    end do
+    do kc = 1, n_kokkos_col
+       wn(kc) = wn_cell(lun_gridcell(col_landunit(col_of_kcol(kc))))
+    end do
+    lake_of = -1; wl = 0._r8
+    call kELMHistorySetLandunitWeights(kelm_state, lake_of, wn, wl, n_kokkos_col, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort('(push_natural_hist_weights) ERROR: kELMHistorySetLandunitWeights')
+    deallocate(lake_of, wn, wl, wn_cell)
+  end subroutine push_natural_hist_weights
 
   !-----------------------------------------------------------------------
   subroutine crop_first_step(dtime, logunit)
