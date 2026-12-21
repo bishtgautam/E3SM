@@ -30,7 +30,7 @@ module kelmKernelMod
   use kelmTimerMod   , only : kelm_t_start, kelm_t_stop, kelm_timers_on
   use kelmDiagnosticsMod, only : kelm_diag_enabled, kelm_diag_snapshot_state, &
                                   kelm_diag_snapshot_fluxes, kelm_diag_snapshot_preinfil, kelm_diag_snapshot_presoilflux, kelm_diag_snapshot_presoiltemp, kelm_diag_snapshot_soilwater, kelm_diag_snapshot_postcanhydro, kelm_diag_snapshot_postcanflux, kelm_diag_snapshot_snowstate
-  use kelmKokkosStateMod , only : n_kokkos_col
+  use kelmKokkosStateMod , only : n_kokkos_col, n_crop_col, kelm_kokkos_select_soil_surface
   use kelmLakeMod       , only : lake_built
   use kelmUrbanMod      , only : urban_built, kelm_urban_diag_step
   use kelmGlacierMod    , only : kelm_glacier_diag_step
@@ -230,6 +230,7 @@ module kelmKernelMod
   ! The step hook's model handle, and ELM's names for the timed phases
   ! (kELM.h KELM_TIMER_*), so the two models' timing files line up.
   type(kELMType) :: hook_elm
+  integer :: diag_crop = -1   ! KELM_DIAG_SURFACE=crop -> 1; read once
   character(len=24), parameter :: timer_name(0:KELM_NTIMER-1) = [ character(len=24) :: &
        'begwbal', 'canhydro', 'surfrad', 'bgp1', 'bgflux', 'canflux', 'uflux', 'bgplake', &
        'soiltemperature', 'bgp2', 'hydro without drainage', 'hylake', 'hydro2 drainage', &
@@ -755,6 +756,28 @@ contains
        return
     end if
 
+    ! KELM_DIAG_SURFACE=crop: the soil snapshots record the crop surface's
+    ! columns and patches instead of the natural ones (crop plan C5 probes).
+    if (diag_crop < 0) then
+       block
+         character(len=16) :: v
+         integer :: n
+         call get_environment_variable('KELM_DIAG_SURFACE', v, n)
+         diag_crop = merge(1, 0, n > 0 .and. trim(v) == 'crop')
+       end block
+    end if
+    if (diag_crop == 1 .and. kelm_diag_enabled .and. n_crop_col > 0) then
+       call kelm_kokkos_select_soil_surface(hook_elm, 1)
+       call hook_snapshots(stage)
+       call kelm_kokkos_select_soil_surface(hook_elm, 0)
+    else
+       call hook_snapshots(stage)
+    end if
+
+  contains
+
+  subroutine hook_snapshots(stage)
+    integer(c_int), intent(in) :: stage
     select case (stage)
     case (KELM_STAGE_STATE_IN)
        call kelm_diag_snapshot_state(hook_elm, nlevtot, nlevgrnd, 'kelm_in')
@@ -787,6 +810,7 @@ contains
        call kelm_diag_snapshot_fluxes(hook_elm, 'kelm_out')
        call kelm_glacier_diag_step(hook_elm, 'kelm_glcout')
     end select
+  end subroutine hook_snapshots
 
   end subroutine kelm_step_hook
 
