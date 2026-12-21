@@ -215,6 +215,7 @@ module kelmKokkosStateMod
   public :: kelm_kokkos_seed_stomata_closed
   public :: kelm_kokkos_push_latlon
   public :: kelm_push_monthly_phenology
+  public :: kelm_kokkos_push_phen_active
   public :: kelm_kokkos_push_forcing
   public :: kelm_kokkos_push_root_statics
   public :: kelm_kokkos_push_snicar_tables
@@ -1465,15 +1466,7 @@ contains
     allocate(b(n_kokkos_patch, 12), act(n_kokkos_patch))
     sz(1) = n_kokkos_patch; sz(2) = 12
 
-    ! Which patches phenology touches at all -- the host's skip conditions,
-    ! evaluated once and shipped as a mask rather than re-tested every step.
-    do kp = 1, n_kokkos_patch
-       p = patch_of_kpatch(kp); c = patch_column(p)
-       act(kp) = 1
-       if (lun_itype(col_landunit(c)) /= istsoil) act(kp) = 0
-       if (patch_wtcol(p) <= 0.0_r8)              act(kp) = 0
-       if (patch_itype(p) == 0)                   act(kp) = 0
-    end do
+    call phen_active_mask(act)
     call kELMSetPhenActive(elm, act, n_kokkos_patch, ierr)
     if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetPhenActive')
 
@@ -1500,6 +1493,52 @@ contains
     end subroutine fill
 
   end subroutine kelm_push_monthly_phenology
+
+  !-----------------------------------------------------------------------
+  subroutine phen_active_mask(act)
+    !
+    ! Which selected-surface patches carry a canopy at all (ELM's
+    ! veg_pp%active for a vegetated patch): soil or crop landunit, nonzero
+    ! weight, not bare ground. Evaluated once and shipped as a mask rather
+    ! than re-tested every step. SatellitePhenology reads it (SP), and the
+    ! BGC canopy hand-off zeroes frac_veg_nosno where it is 0.
+    !
+    implicit none
+    integer, intent(out) :: act(:)
+    integer :: kp, p, c, lt
+
+    do kp = 1, n_kokkos_patch
+       p = patch_of_kpatch(kp); c = patch_column(p)
+       lt = lun_itype(col_landunit(c))
+       act(kp) = 1
+       if (lt /= istsoil .and. lt /= istcrop) act(kp) = 0
+       if (patch_wtcol(p) <= 0.0_r8)          act(kp) = 0
+       if (patch_itype(p) == 0)               act(kp) = 0
+    end do
+  end subroutine phen_active_mask
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_push_phen_active(elm, logunit)
+    !
+    ! The phen_active mask alone, for a surface that takes no monthly
+    ! phenology: crop runs only in BGC mode, where the step skips
+    ! SatellitePhenology but the canopy hand-off still reads the mask.
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer, intent(in) :: logunit
+    integer, allocatable :: act(:)
+    integer :: ierr
+    character(len=*), parameter :: subname = '(kelm_kokkos_push_phen_active) '
+
+    if (n_kokkos_patch <= 0) return
+    allocate(act(n_kokkos_patch))
+    call phen_active_mask(act)
+    call kELMSetPhenActive(elm, act, n_kokkos_patch, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetPhenActive')
+    if (masterproc) write(logunit,*) subname, count(act == 1), ' of ', n_kokkos_patch, ' patches active'
+    deallocate(act)
+  end subroutine kelm_kokkos_push_phen_active
 
 
   subroutine kelm_kokkos_push_latlon(elm, lat, lon, logunit)
