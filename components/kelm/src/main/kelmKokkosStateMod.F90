@@ -1183,16 +1183,14 @@ contains
     ! interval. The kernel reports now carry non-finite counts alongside every
     ! range for exactly this reason.
     !
-    ! The views are (NUMPFT+1) = 17 long -- PFT 0 is bare ground -- while the
-    ! parameter file carries 25. The extra entries are crops kELM does not
-    ! index; passing all 25 would be rejected on length.
+    ! The views hold every PFT on the parameter file, 0:npft_param-1 (PFT 0
+    ! is bare ground); the library sizes them to what it is given.
     !
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
-    integer :: ierr, n
-    integer, parameter :: numpft_kokkos = 17     ! NUMPFT + 1
-    real(r8) :: buf(numpft_kokkos)
+    integer :: ierr
+    real(r8), allocatable :: buf(:)
     character(len=*), parameter :: subname = '(kelm_kokkos_seed_pftpar) '
 
     call require_built(subname)
@@ -1201,18 +1199,13 @@ contains
             'fparamfile must be set before the canopy kernels can run')
     end if
 
-    n = min(numpft_kokkos, npft_param)
-    if (n < numpft_kokkos) then
-       call shr_sys_abort(subname//'ERROR: parameter file carries fewer PFTs '// &
-            'than kELM indexes')
-    end if
-
-    buf(1:numpft_kokkos) = z0mr(0:numpft_kokkos-1)
-    call kELMSetZ0mrPft(elm, buf, numpft_kokkos, ierr)
+    allocate(buf(npft_param))
+    buf(:) = z0mr(0:npft_param-1)
+    call kELMSetZ0mrPft(elm, buf, npft_param, ierr)
     call check(ierr, subname, 'Z0mrPft')
 
-    buf(1:numpft_kokkos) = displar(0:numpft_kokkos-1)
-    call kELMSetDisplarPft(elm, buf, numpft_kokkos, ierr)
+    buf(:) = displar(0:npft_param-1)
+    call kELMSetDisplarPft(elm, buf, npft_param, ierr)
     call check(ierr, subname, 'DisplarPft')
 
     ! dleaf is PER PATCH, not a PFT-indexed view -- kELM stores it broadcast
@@ -1238,9 +1231,10 @@ contains
       deallocate(bufp)
     end block
 
-    write(logunit,*) subname,'rank ',iam,' seeded ',numpft_kokkos, &
-         ' PFT roughness/displacement ratios; z0mr ',minval(z0mr(1:numpft_kokkos-1)), &
-         ' .. ',maxval(z0mr(1:numpft_kokkos-1))
+    write(logunit,*) subname,'rank ',iam,' seeded ',npft_param, &
+         ' PFT roughness/displacement ratios; z0mr ',minval(z0mr(1:npft_param-1)), &
+         ' .. ',maxval(z0mr(1:npft_param-1))
+    deallocate(buf)
     call shr_sys_flush(logunit)
 
   end subroutine kelm_kokkos_seed_pftpar

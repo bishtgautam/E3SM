@@ -51,11 +51,12 @@ module kelmMod
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
-                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, &
+                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, &
                                       kELMGetBgcStepErrors
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
   use kelmPftconMod         , only : kelm_read_pftcon, kelm_pftcon_clean, pftcon_read
+  use kelmPftvarconMod      , only : kelm_pftvarcon_init, kelm_pftvarcon_clean, pftset
   use kelmSnicarMod         , only : kelm_snicar_read, kelm_snicar_clean
   use kelmFinidatMod        , only : kelm_finidat_read, kelm_finidat_clean, &
                                       kelm_finidat_apply_soilprop
@@ -489,9 +490,6 @@ contains
        call shr_sys_abort(subname//' ERROR: kelm_use_crop needs kelm_use_bgc (as ELM use_crop needs use_cn)')
     if (irrigate .and. .not. kelm_use_crop) &
        call shr_sys_abort(subname//' ERROR: irrigate needs kelm_use_crop (as in ELM)')
-    if (kelm_use_crop) &
-       call shr_sys_abort(subname//' ERROR: kelm_use_crop: the prognostic crop model is being ported'// &
-            ' (crop plan C4-C9) and cannot run yet')
     if (kelm_use_bgc) then
        ! The supported BGC configuration only (BGC plan §1.1a): abort otherwise.
        if (spinup_state /= 0 .and. spinup_state /= 1) &
@@ -690,6 +688,18 @@ contains
     ! rather than aborting. It becomes mandatory once subgrid construction
     ! depends on it.
     !-----------------------------------------------------------------------
+    ! The PFT set (crop plan C2): which PFTs exist and which are crops, from
+    ! the paramfile, before the surface data and subgrid that depend on it.
+    if (len_trim(fparamfile) > 0) then
+       call kelm_pftvarcon_init(logunit, fparamfile, kelm_use_crop)
+       ! After the PFT set, so a crop case logs its table before it stops.
+       if (kelm_use_crop) &
+          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the prognostic crop model is being ported'// &
+               ' (crop plan C4-C9) and cannot run yet')
+    else if (kelm_use_bgc) then
+       call shr_sys_abort(subname//' ERROR: BGC mode needs fparamfile')
+    end if
+
     if (len_trim(fsurdat) > 0) then
        call kelm_t_start('kelm_read_surfdata')
        call kelm_read_surfdata(logunit, fsurdat, num_cells_grid, &
@@ -766,6 +776,9 @@ contains
     ! nlevdecomp = nlevsoi = 10, nlevdecomp_full = nlevgrnd = 15; the CN
     ! cascade's 8 pools and 9 transitions). Before history registers fields.
     if (kelm_use_bgc) then
+       ! The BGC parameter tables hold every paramfile PFT.
+       call kELMSetNumPft(kelm_state, pftset%npft, ierr_kelm)
+       if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMSetNumPft failed')
        call kELMAllocateBgc(kelm_state, bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans, ierr_kelm)
        if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateBgc failed')
     end if
@@ -1568,6 +1581,7 @@ contains
     call kelm_surface_state_clean()
     call kelm_filters_clean()
     call kelm_subgrid_clean()
+    call kelm_pftvarcon_clean()
     call kelm_surfdata_clean()
 
     if (associated(natural_id_cells_owned)) deallocate(natural_id_cells_owned)
