@@ -481,8 +481,9 @@ contains
     call kELMSetDzH2osfc(elm, rcol, n_kokkos_col, ierr); call check(ierr, subname, 'DzH2osfc')
 
     ! Zero at a cold start, and each has a real source later: eflx_bot is the
-    ! geothermal flux (zero in this configuration), the irrigation and glacier
-    ! terms belong to components that are out of scope, and total_plant_stored
+    ! geothermal flux (zero in this configuration), qflx_irrig is CanopyHydrology's
+    ! (crop plan C6), the glacier term belongs to a component that is out of
+    ! scope, and total_plant_stored
     ! is a hydraulic-stress term that use_hydrstress = .false. turns off.
     rcol = 0.0_r8
     call kELMSetEflxBot(elm, rcol, n_kokkos_col, ierr); call check(ierr, subname, 'EflxBot')
@@ -491,6 +492,9 @@ contains
     call kELMSetTotalPlantStoredH2o(elm, rcol, n_kokkos_col, ierr)
     call check(ierr, subname, 'TotalPlantStoredH2o')
     call kELMSetQflxFloodc(elm, rcol, n_kokkos_col, ierr); call check(ierr, subname, 'QflxFloodc')
+    ! ELM's f_surf (elm_varsur) for firrig_data = .false.: all irrigation is
+    ! surface water. It scales the irrigation demand (QIRRIG_WM).
+    rcol = 1.0_r8
     call kELMSetFSurfCol(elm, rcol, n_kokkos_col, ierr); call check(ierr, subname, 'FSurfCol')
 
     deallocate(icol, rcol, ipatch, rpatch, filt)
