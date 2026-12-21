@@ -26,6 +26,7 @@ module kelmBgcParamsMod
   use kelmIO         , only : io_type, pio_subsystem
   use kelmSpmdMod    , only : masterproc
   use kelmSoilPropMod, only : nlevgrnd, zsoi, dzsoi, zisoi
+  use kelmPftvarconMod, only : pftset, pftset_read
   use kelm_mod       , only : kELMType, kELMSetBgcParam, kELMFinishBgcParams, KELM_SUCCESS, kELMSetPhotoUseCN
   use iso_c_binding  , only : c_int, c_double
 
@@ -74,17 +75,6 @@ module kelmBgcParamsMod
   real(r8), public, allocatable :: vp_evergreen(:), vp_woody(:), vp_leafcn(:), vp_leafcp(:), &
                                    vp_deadwdcn(:), vp_deadwdcp(:), vp_nstor(:)
 
-  ! ELM: pftvarcon expected_pftnames (the default PFT table, natural PFTs)
-  integer, parameter :: n_expected = 17
-  character(len=40), parameter :: expected_pftnames(0:n_expected-1) = [character(len=40) :: &
-       'not_vegetated', 'needleleaf_evergreen_temperate_tree', 'needleleaf_evergreen_boreal_tree', &
-       'needleleaf_deciduous_boreal_tree', 'broadleaf_evergreen_tropical_tree', &
-       'broadleaf_evergreen_temperate_tree', 'broadleaf_deciduous_tropical_tree', &
-       'broadleaf_deciduous_temperate_tree', 'broadleaf_deciduous_boreal_tree', &
-       'broadleaf_evergreen_shrub', 'broadleaf_deciduous_temperate_shrub', &
-       'broadleaf_deciduous_boreal_shrub', 'c3_arctic_grass', 'c3_non-arctic_grass', &
-       'c4_grass', 'c3_crop', 'c3_irrigated']
-
   ! ELM's per-PFT names read straight from paramfile (pftconrd), each
   ! named as veg_vp has it.
   integer, parameter :: n_pft_direct = 47
@@ -118,7 +108,6 @@ contains
     integer :: status, npft, nord, i, k
     real(r8) :: kl(8), sv(8), cn(4), np(4)
     real(r8), allocatable :: v(:), woody(:), needle(:), gram(:), cz(:), taper(:)
-    character(len=40), allocatable :: pftname(:)
     integer :: ndllf_evr_tmp_tree, ndllf_evr_brl_tree, ndllf_dcd_brl_tree, nbrdlf_evr_trp_tree, &
                nbrdlf_evr_tmp_tree, nbrdlf_dcd_trp_tree, nbrdlf_dcd_tmp_tree, nbrdlf_dcd_brl_tree, &
                nbrdlf_evr_shrub, nbrdlf_dcd_tmp_shrub, nbrdlf_dcd_brl_shrub, nc3_arctic_grass, nc4_grass
@@ -265,18 +254,24 @@ contains
     ! ---------------- paramfile: the PFT table (pftconrd) ----------------
     npft = dimlen(ncid, fparamfile, 'pft')
     allocate(v(0:npft-1), woody(0:npft-1), needle(0:npft-1), gram(0:npft-1), cz(0:npft-1), &
-             taper(0:npft-1), pftname(0:npft-1))
-    call get_pftnames(ncid, fparamfile, pftname)
-    do i = 0, min(npft, n_expected) - 1
-       if (trim(adjustl(pftname(i))) /= trim(expected_pftnames(i))) then
-          call shr_sys_abort(subname//'ERROR: '//trim(fparamfile)//' is not the default PFT table '// &
-               '(pft '//trim(pftname(i))//'); kELM BGC supports only ELM''s PFT_DEFAULT branch')
-       end if
-    end do
-    ndllf_evr_tmp_tree = 1;  ndllf_evr_brl_tree = 2;  ndllf_dcd_brl_tree = 3
-    nbrdlf_evr_trp_tree = 4; nbrdlf_evr_tmp_tree = 5; nbrdlf_dcd_trp_tree = 6
-    nbrdlf_dcd_tmp_tree = 7; nbrdlf_dcd_brl_tree = 8; nbrdlf_evr_shrub = 9
-    nbrdlf_dcd_tmp_shrub = 10; nbrdlf_dcd_brl_shrub = 11; nc3_arctic_grass = 12; nc4_grass = 14
+             taper(0:npft-1))
+    ! The PFT set (kelmPftvarconMod) names the PFTs. kELM BGC runs ELM's
+    ! default table only: its woody, needleleaf, graminoid and climatezone
+    ! come from ELM's named indices below.
+    if (.not. pftset_read) call shr_sys_abort(subname//'ERROR: the PFT set is not read')
+    if (npft /= pftset%npft) call shr_sys_abort(subname//'ERROR: '//trim(fparamfile)// &
+         ' is not the file the PFT set was read from')
+    if (.not. pftset%pft_default) then
+       call shr_sys_abort(subname//'ERROR: '//trim(fparamfile)//' is not the default PFT table; '// &
+            'kELM BGC supports only ELM''s PFT_DEFAULT branch')
+    end if
+    ndllf_evr_tmp_tree = pftset%ndllf_evr_tmp_tree;   ndllf_evr_brl_tree = pftset%ndllf_evr_brl_tree
+    ndllf_dcd_brl_tree = pftset%ndllf_dcd_brl_tree;   nbrdlf_evr_trp_tree = pftset%nbrdlf_evr_trp_tree
+    nbrdlf_evr_tmp_tree = pftset%nbrdlf_evr_tmp_tree; nbrdlf_dcd_trp_tree = pftset%nbrdlf_dcd_trp_tree
+    nbrdlf_dcd_tmp_tree = pftset%nbrdlf_dcd_tmp_tree; nbrdlf_dcd_brl_tree = pftset%nbrdlf_dcd_brl_tree
+    nbrdlf_evr_shrub = pftset%nbrdlf_evr_shrub;       nbrdlf_dcd_tmp_shrub = pftset%nbrdlf_dcd_tmp_shrub
+    nbrdlf_dcd_brl_shrub = pftset%nbrdlf_dcd_brl_shrub
+    nc3_arctic_grass = pftset%nc3_arctic_grass;       nc4_grass = pftset%nc4_grass
     do k = 1, n_pft_direct
        call getv(ncid, fparamfile, trim(pft_direct(k)), v)
        call putn(elm, 'vp%'//trim(pft_direct(k)), v)
@@ -399,7 +394,7 @@ contains
             trim(fsoilordercon),' (',nord,' soil orders); spinup_state = ',s%spinup_state
        call shr_sys_flush(logunit)
     end if
-    deallocate(v, woody, needle, gram, cz, taper, pftname)
+    deallocate(v, woody, needle, gram, cz, taper)
 
   end subroutine kelm_bgc_params_push
 
@@ -525,18 +520,5 @@ contains
        out = dflt
     end if
   end subroutine get_or
-
-  subroutine get_pftnames(ncid, fname, names)
-    type(file_desc_t), intent(inout) :: ncid
-    character(len=*) , intent(in)    :: fname
-    character(len=40), intent(inout) :: names(:)
-    integer :: status, varid
-    status = pio_inq_varid(ncid, 'pftname', varid)
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_params_push) ERROR: no pftname on '//trim(fname))
-    names = ' '
-    status = pio_get_var(ncid, varid, names)
-    if (status /= PIO_NOERR) call shr_sys_abort('(kelm_bgc_params_push) ERROR: cannot read pftname from '// &
-         trim(fname))
-  end subroutine get_pftnames
 
 end module kelmBgcParamsMod
