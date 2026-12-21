@@ -48,7 +48,7 @@ module kelmKokkosStateMod
   use kelmSubgridMod , only : num_landunits, num_columns, num_patches, &
                                lun_gridcell, lun_itype, col_landunit, &
                                col_itype, patch_column, patch_itype, &
-                               istsoil, isturb_tbd, isturb_hd, isturb_md, &
+                               istsoil, istcrop, isturb_tbd, isturb_hd, isturb_md, &
                                patch_wtcol
   use kelmSurfaceStateMod , only : surface_state_built, patch_lai, patch_sai, &
                                     patch_height_top, &
@@ -177,6 +177,15 @@ module kelmKokkosStateMod
   integer, public, pointer :: kurb_of_lun(:)     => null()  ! (num_landunits) -> 0-based, or -1
   integer, public, pointer :: lun_of_kurb(:)     => null()  ! (n_urb_lun)     -> 1-based landunit
 
+  ! The crop surface (crop plan C4): crop columns and patches, packed in
+  ! ascending subgrid order, as the natural maps. Empty without a crop landunit.
+  integer, public, pointer :: kcrop_of_col(:)    => null()  ! (num_columns)   -> 0-based, or -1
+  integer, public, pointer :: col_of_kcrop(:)    => null()  ! (n_crop_col)    -> 1-based column
+  integer, public, pointer :: kcropp_of_patch(:) => null()  ! (num_patches)   -> 0-based, or -1
+  integer, public, pointer :: patch_of_kcropp(:) => null()  ! (n_crop_patch)  -> 1-based patch
+  integer, public :: n_crop_col   = 0
+  integer, public :: n_crop_patch = 0
+
   integer, public :: n_kokkos_col   = 0
   integer, public :: n_kokkos_patch = 0
   integer, public :: n_kokkos_urb   = 0
@@ -283,8 +292,35 @@ contains
        end if
     end do
 
+    ! ---- the crop surface: the same two passes over istcrop entities ----
+    allocate(kcrop_of_col(num_columns), kcropp_of_patch(num_patches))
+    kcrop_of_col = -1; kcropp_of_patch = -1
+    kc = count(lun_itype(col_landunit(1:num_columns)) == istcrop)
+    kp = count(lun_itype(col_landunit(patch_column(1:num_patches))) == istcrop)
+    n_crop_col = kc; n_crop_patch = kp
+    allocate(col_of_kcrop(max(kc,1)), patch_of_kcropp(max(kp,1)))
+    col_of_kcrop = 0; patch_of_kcropp = 0
+    kc = 0
+    do c = 1, num_columns
+       if (lun_itype(col_landunit(c)) == istcrop) then
+          kcrop_of_col(c) = kc
+          kc = kc + 1
+          col_of_kcrop(kc) = c
+       end if
+    end do
+    kp = 0
+    do p = 1, num_patches
+       if (lun_itype(col_landunit(patch_column(p))) == istcrop) then
+          kcropp_of_patch(p) = kp
+          kp = kp + 1
+          patch_of_kcropp(kp) = p
+       end if
+    end do
+
     kokkos_state_built = .true.
 
+    if (n_crop_col > 0) write(logunit,*) subname,'rank ',iam,' packed maps: crop columns ', &
+                                         n_crop_col,' crop patches ',n_crop_patch
     write(logunit,*) subname,'rank ',iam,' packed maps: natural columns ', &
                      n_kokkos_col,' natural patches ',n_kokkos_patch, &
                      ' urban landunits ',n_kokkos_urb
@@ -1818,6 +1854,13 @@ contains
     if (associated(patch_of_kpatch)) deallocate(patch_of_kpatch)
     if (associated(kurb_of_lun))     deallocate(kurb_of_lun)
     if (associated(lun_of_kurb))     deallocate(lun_of_kurb)
+    if (associated(kcrop_of_col))    deallocate(kcrop_of_col)
+    if (associated(col_of_kcrop))    deallocate(col_of_kcrop)
+    if (associated(kcropp_of_patch)) deallocate(kcropp_of_patch)
+    if (associated(patch_of_kcropp)) deallocate(patch_of_kcropp)
+    kcrop_of_col => null(); col_of_kcrop => null()
+    kcropp_of_patch => null(); patch_of_kcropp => null()
+    n_crop_col = 0; n_crop_patch = 0
     kcol_of_col     => null(); col_of_kcol     => null()
     kpatch_of_patch => null(); patch_of_kpatch => null()
     kurb_of_lun     => null(); lun_of_kurb     => null()

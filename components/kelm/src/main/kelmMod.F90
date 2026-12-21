@@ -55,7 +55,7 @@ module kelmMod
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
-                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, &
+                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, kELMAllocateCrop, &
                                       kELMGetBgcStepErrors
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
@@ -96,7 +96,7 @@ module kelmMod
                                       K_SOILTEMP, K_SOILFLUX, K_SURFRUNOFF, &
                                       K_ROOTWATER, K_HYDRODRAIN, kernel_active, &
                                       any_kernel_active, NKERNEL, kernel_name
-  use kelmKokkosStateMod    , only : kelm_kokkos_state_init, &
+  use kelmKokkosStateMod    , only : kelm_kokkos_state_init, n_crop_col, n_crop_patch, &
                                       kelm_kokkos_check_map_invariants, &
                                       kelm_kokkos_seed_topology, &
                                       kelm_kokkos_seed_state, &
@@ -570,6 +570,7 @@ contains
     integer :: num_cells_grid                  ! ni*nj, including non-land cells
     integer :: ierr_kelm                      ! kELM C API status
     integer :: n_nat_col, n_nat_patch, n_urb_lun
+    integer :: n_crop_c = 0, n_crop_p = 0
     integer :: nfail_maps
     integer, allocatable :: land_ids(:)        ! global grid IDs of the active land cells
     character(len=*), parameter :: subname = '(kelm_init) '
@@ -725,10 +726,6 @@ contains
        call kelm_build_subgrid(logunit, num_cells_owned)
        if (kelm_use_crop) then
           call kelm_report_crop_subgrid(logunit)
-          ! After the crop subgrid is built and logged (crop plan C4), so a
-          ! crop case can be checked against ELM's cols1d/pfts1d before it stops.
-          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface is being ported'// &
-               ' (crop plan C4-C9) and cannot run yet')
        end if
        ! ELM's subgrid summary (decompInitMod.F90), for the lines kELM has:
        ! no topounits, cohorts, clumps or per-level gsMaps.
@@ -800,6 +797,14 @@ contains
        call kELMAllocateBgc(kelm_state, bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans, ierr_kelm)
        if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateBgc failed')
     end if
+    ! The crop surface (crop plan C4): one column and patch per CFT per crop
+    ! landunit, after BGC (ELM's use_crop needs use_cn).
+    if (kelm_use_crop) then
+       call kelm_count_crop(n_crop_c, n_crop_p)
+       call kELMAllocateCrop(kelm_state, n_crop_c, n_crop_p, ierr_kelm)
+       if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMAllocateCrop failed')
+       write(logunit,*) subname,'rank ',iam,' crop surface: ',n_crop_c,' columns ',n_crop_p,' patches'
+    end if
 
     write(logunit,*) subname,'rank ',iam,' created kELM object: natural ', &
                      n_nat_col,' columns ',n_nat_patch,' patches, urban ', &
@@ -835,6 +840,20 @@ contains
        call kelm_kokkos_check_map_invariants(logunit, nfail_maps)
        if (nfail_maps /= 0) then
           call shr_sys_abort(subname//' ERROR: packed map invariants violated')
+       end if
+
+       if (kelm_use_crop) then
+          ! The crop surface's packed maps against what kELMAllocateCrop was
+          ! given (two independent counts, as for natural above).
+          if (n_crop_col /= n_crop_c .or. n_crop_patch /= n_crop_p) then
+             write(logunit,*) subname,'ERROR: crop map extents ',n_crop_col,n_crop_patch, &
+                  ' disagree with kELMAllocateCrop ',n_crop_c,n_crop_p
+             call shr_sys_abort(subname//' ERROR: crop map extents disagree with kELMAllocateCrop')
+          end if
+          ! The crop subgrid, containers and maps are built (crop plan C4);
+          ! the step does not run on them yet (C5).
+          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface is being ported'// &
+               ' (crop plan C5-C9) and cannot run yet')
        end if
 
        ! History's activation (kelm_hist_init) needs col_npfts/col_pfti/wtcol
@@ -1061,6 +1080,27 @@ contains
     end if
 
   end subroutine kelm_count_for_create
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_count_crop(n_crop_col_out, n_crop_patch_out)
+    !
+    ! The crop surface's extents for kELMAllocateCrop: columns and patches
+    ! on crop landunits. Counted from the subgrid independently of
+    ! kelm_kokkos_state_init's maps, and checked against them after.
+    !
+    use kelmSubgridMod, only : istcrop, patch_column
+    implicit none
+    integer, intent(out) :: n_crop_col_out, n_crop_patch_out
+    integer :: c, p
+
+    n_crop_col_out = 0; n_crop_patch_out = 0
+    do c = 1, num_columns
+       if (lun_itype(col_landunit(c)) == istcrop) n_crop_col_out = n_crop_col_out + 1
+    end do
+    do p = 1, num_patches
+       if (lun_itype(col_landunit(patch_column(p))) == istcrop) n_crop_patch_out = n_crop_patch_out + 1
+    end do
+  end subroutine kelm_count_crop
 
   !-----------------------------------------------------------------------
   subroutine kelm_report_composition(logunit)
