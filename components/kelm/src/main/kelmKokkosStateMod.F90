@@ -185,15 +185,21 @@ module kelmKokkosStateMod
   integer, public, pointer :: patch_of_kcropp(:) => null()  ! (n_crop_patch)  -> 1-based patch
   integer, public :: n_crop_col   = 0
   integer, public :: n_crop_patch = 0
+  ! Which soil surface the natural maps above hold now (crop plan C5,
+  ! option (a)): 0 natural, 1 crop. kelm_kokkos_select_soil_surface swaps
+  ! them with the crop maps and, in the library, naturalCol with cropCol, so
+  ! the natural seeding routines rerun unchanged seed crop.
+  integer, public :: soil_surface_selected = 0
 
   integer, public :: n_kokkos_col   = 0
   integer, public :: n_kokkos_patch = 0
   integer, public :: n_kokkos_urb   = 0
 
   logical, public :: kokkos_state_built = .false.
-  logical, private :: latlon_pushed = .false.
+  logical, private :: latlon_pushed(0:1) = .false.   ! per soil surface
 
   public :: kelm_kokkos_state_init
+  public :: kelm_kokkos_select_soil_surface
   public :: kelm_kokkos_check_map_invariants
   public :: kelm_kokkos_seed_topology
   public :: kelm_kokkos_seed_state
@@ -327,6 +333,35 @@ contains
     call shr_sys_flush(logunit)
 
   end subroutine kelm_kokkos_state_init
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_select_soil_surface(elm, surface)
+    !
+    ! Select the soil surface (0 natural, 1 crop) on both sides at once: the
+    ! library's natural members (kELMSelectSoilSurface) and this module's
+    ! packed natural maps. Only a seeding block selects crop; it must
+    ! select natural again before anything else runs.
+    !
+    use kelm_mod, only : kELMSelectSoilSurface
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer       , intent(in) :: surface
+    integer :: ierr, itmp
+    integer, pointer :: ptmp(:)
+    character(len=*), parameter :: subname = '(kelm_kokkos_select_soil_surface) '
+
+    call require_built(subname)
+    if (surface == soil_surface_selected) return
+    call kELMSelectSoilSurface(elm, surface, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMSelectSoilSurface')
+    ptmp => kcol_of_col;     kcol_of_col => kcrop_of_col;        kcrop_of_col => ptmp
+    ptmp => col_of_kcol;     col_of_kcol => col_of_kcrop;        col_of_kcrop => ptmp
+    ptmp => kpatch_of_patch; kpatch_of_patch => kcropp_of_patch; kcropp_of_patch => ptmp
+    ptmp => patch_of_kpatch; patch_of_kpatch => patch_of_kcropp; patch_of_kcropp => ptmp
+    itmp = n_kokkos_col;   n_kokkos_col = n_crop_col;     n_crop_col = itmp
+    itmp = n_kokkos_patch; n_kokkos_patch = n_crop_patch; n_crop_patch = itmp
+    soil_surface_selected = surface
+  end subroutine kelm_kokkos_select_soil_surface
 
   !-----------------------------------------------------------------------
   logical function is_urban(ltype)
@@ -1407,7 +1442,7 @@ contains
     integer , allocatable :: icol(:)
     character(len=*), parameter :: subname = '(kelm_kokkos_push_latlon) '
 
-    if (latlon_pushed) return
+    if (latlon_pushed(soil_surface_selected)) return
     call require_built(subname)
     if (n_kokkos_col <= 0) return
 
@@ -1429,7 +1464,7 @@ contains
     call kELMSetColGridcell(elm, icol, n_kokkos_col, ierr); call check(ierr, subname, 'ColGridcell')
     deallocate(rcell, icol)
 
-    latlon_pushed = .true.
+    latlon_pushed(soil_surface_selected) = .true.
     if (masterproc) then
        write(logunit,*) subname,'cell lat/lon pushed (',ncell,' cells)'
        call shr_sys_flush(logunit)

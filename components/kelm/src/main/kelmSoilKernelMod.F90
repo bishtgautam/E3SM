@@ -523,6 +523,9 @@ contains
     integer :: kc, kp, c, cprev, n
     character(len=*), parameter :: subname = '(build_column_patch_index) '
 
+    ! Rebuilt per soil surface (crop plan C5): the crop pass reruns this.
+    if (allocated(kcol_pfti))  deallocate(kcol_pfti)
+    if (allocated(kcol_npfts)) deallocate(kcol_npfts)
     allocate(kcol_pfti(n_kokkos_col), kcol_npfts(n_kokkos_col))
     kcol_pfti  = 0
     kcol_npfts = 0
