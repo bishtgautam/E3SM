@@ -55,7 +55,7 @@ module kelmMod
                                       kELMComputeSurfaceAlbedoNatural, &
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
-                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, kELMAllocateCrop, &
+                                      kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, kELMAllocateCrop, kELMSetCropStepActive, &
                                       kELMGetBgcStepErrors
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
@@ -97,6 +97,7 @@ module kelmMod
                                       K_ROOTWATER, K_HYDRODRAIN, kernel_active, &
                                       any_kernel_active, NKERNEL, kernel_name
   use kelmKokkosStateMod    , only : kelm_kokkos_state_init, n_crop_col, n_crop_patch, &
+                                      kelm_kokkos_select_soil_surface, &
                                       kelm_kokkos_check_map_invariants, &
                                       kelm_kokkos_seed_topology, &
                                       kelm_kokkos_seed_state, &
@@ -306,6 +307,7 @@ module kelmMod
   logical, private :: ghf_sb_pushed = .false.
   logical, private :: photosyn_statics_pushed = .false.
   logical, private :: monthly_phen_pushed = .false.
+  logical, private :: crop_first_step_done = .false.   ! crop_first_step, once
   logical, private :: kernels_pushed = .false.   ! kelm_kernels_push, once
   ! ELM's DaylengthMod first_step: UpdateDaylength skips the first call after
   ! initialization (InitDaylength set dayl and prev_dayl). True until the
@@ -850,10 +852,6 @@ contains
                   ' disagree with kELMAllocateCrop ',n_crop_c,n_crop_p
              call shr_sys_abort(subname//' ERROR: crop map extents disagree with kELMAllocateCrop')
           end if
-          ! The crop subgrid, containers and maps are built (crop plan C4);
-          ! the step does not run on them yet (C5).
-          call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface is being ported'// &
-               ' (crop plan C5-C9) and cannot run yet')
        end if
 
        ! History's activation (kelm_hist_init) needs col_npfts/col_pfti/wtcol
@@ -990,6 +988,51 @@ contains
           else
              call kelm_bgc_cold_start(kelm_state, spinup_state, logunit, ' ')
           end if
+       end if
+
+       ! The crop surface (crop plan C5, option (a)): the natural seeding
+       ! above, rerun with the crop surface selected. Selection swaps the
+       ! library's natural containers with crop's and this host's packed
+       ! natural maps with the crop maps, so every routine below writes crop
+       ! columns and patches unchanged. Global settings they also push (PFT
+       ! tables, flags, cell lat/lon) are the same values again.
+       if (kelm_use_crop .and. n_crop_col > 0) then
+          call kelm_kokkos_select_soil_surface(kelm_state, 1)
+          call kelm_kokkos_seed_topology(kelm_state, logunit)
+          call kelm_kokkos_push_latlon(kelm_state, cell_lat, cell_lon, logunit)
+          call kelm_kokkos_seed_state(kelm_state, logunit)
+          call kelm_kokkos_seed_canopy_hydrology(kelm_state, logunit)
+          call kelm_kokkos_seed_albedo(kelm_state, logunit)
+          if (kelm_stomata_closed) call kelm_kokkos_seed_stomata_closed(kelm_state, logunit)
+          call kelm_kokkos_seed_soil_properties(kelm_state, logunit)
+          if (len_trim(fparamfile) > 0) call kelm_kokkos_seed_pftpar(kelm_state, logunit)
+          if (kelm_use_bgc) call kelm_bgc_push_surface(kelm_state, logunit)
+          if (len_trim(finidat) > 0) then
+             call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
+             if (kelm_use_bgc) call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')
+          else if (kelm_use_bgc) then
+             call kelm_bgc_cold_start(kelm_state, spinup_state, logunit, ' ')
+          end if
+          call kelm_kokkos_select_soil_surface(kelm_state, 0)
+          ! From here the library's step (and its forcing gather) runs every
+          ! soil stage on crop after natural. The first-step builds that
+          ! need dtime get their crop pass in kelm_run (crop_first_step).
+          call kELMSetCropStepActive(kelm_state, .true., ierr_kelm)
+          if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMSetCropStepActive')
+       end if
+       if (kelm_use_crop) then
+          ! The step runs on crop (C5), but lnd2atm, history and the
+          ! balance checks do not count it yet. KELM_CROP_DEV=1 runs anyway,
+          ! for development only.
+          block
+            character(len=8) :: dev
+            integer :: dlen
+            call get_environment_variable('KELM_CROP_DEV', dev, dlen)
+            if (dlen == 0) call shr_sys_abort(subname//' ERROR: kelm_use_crop: the crop surface'// &
+                 ' is being ported (crop plan C5-C9) and cannot run yet')
+            if (masterproc) write(logunit,*) subname,'WARNING: KELM_CROP_DEV set; crop runs '// &
+                 'but is not in lnd2atm or history'
+          end block
        end if
 
        ! Every kernel runs; there is no namelist switch. The library can
@@ -1165,6 +1208,46 @@ contains
   end subroutine kelm_report_composition
 
   !-----------------------------------------------------------------------
+  subroutine crop_first_step(dtime, logunit)
+    !
+    ! The crop pass of the first step's lazy builds (crop plan C5, option
+    ! (a)): root statics, the soil-kernel surface and photosynthesis, rerun
+    ! with the crop surface selected, once each has been built for natural.
+    ! Called where natural's are -- before a restart read, so the read
+    ! overwrites crop's too, and before the first step.
+    !
+    implicit none
+    real(r8), intent(in) :: dtime
+    integer , intent(in) :: logunit
+    character(len=*), parameter :: subname = '(crop_first_step) '
+
+    if (crop_first_step_done) return
+    if (.not. (kelm_use_crop .and. kokkos_state_built)) return
+    if (n_crop_col <= 0) return
+    call kelm_kokkos_select_soil_surface(kelm_state, 1)
+    if (root_statics_pushed) call kelm_kokkos_push_root_statics(kelm_state, logunit)
+    if (soil_kernel_built) then
+       call kelm_soil_kernel_init(kelm_state, dtime, logunit)
+       if (len_trim(finidat) > 0) then
+          call kelm_kokkos_reseed_finidat_snow(kelm_state, logunit, bgc=kelm_use_bgc)
+       end if
+    end if
+    if (photosyn_built) then
+       call kelm_photosyn_init(cell_lat, dtime, logunit)
+       call kelm_photosyn_seed(kelm_state, logunit)
+       call kelm_push_photosyn_statics(kelm_state, logunit)
+    end if
+    ! Monthly phenology is not pushed: it is SP's, and crop runs only in
+    ! BGC mode, where the step skips SatellitePhenology.
+    call kelm_kokkos_select_soil_surface(kelm_state, 0)
+    crop_first_step_done = .true.
+    if (masterproc) then
+       write(logunit,*) subname,'crop surface first-step builds done (',n_crop_col,' columns)'
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine crop_first_step
+
+  !-----------------------------------------------------------------------
   subroutine kelm_run(logunit, coupling_dt_in_sec, month, day, &
                        nextsw_cday, declinp1, declin, doalb, &
                        hist_year, hist_month, hist_day, hist_tod, &
@@ -1249,6 +1332,7 @@ contains
              photosyn_statics_pushed = .true.
           end if
        end if
+       call crop_first_step(real(coupling_dt_in_sec, r8), logunit)
        call kelm_rest_read(kelm_state, rest_read_file, rest_read_branch, &
                             num_cells_owned, num_cells_global, nstep, logunit, &
                             kelm_use_bgc, rest_spinup_state)
@@ -1400,6 +1484,8 @@ contains
           monthly_phen_pushed = .true.
        end if
     end if
+
+    call crop_first_step(real(coupling_dt_in_sec, r8), logunit)
 
     if (kokkos_state_built) then
        if (.not. kernels_pushed) then
