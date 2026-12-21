@@ -113,7 +113,7 @@ module kelmMod
                                       kelm_kokkos_push_forcing, &
                                       kelm_kokkos_push_latlon, &
                                       kelm_push_monthly_phenology, &
-                                      kelm_kokkos_push_phen_active, &
+                                      kelm_kokkos_push_phen_active, kelm_kokkos_push_crop_irrigation, &
                                       kelm_kokkos_push_root_statics, &
                                       kelm_kokkos_push_snicar_tables, &
                                       kelm_kokkos_set_modal_aer, &
@@ -1012,6 +1012,7 @@ contains
           ! The canopy hand-off zeroes frac_veg_nosno on inactive patches;
           ! natural gets the mask with its monthly phenology, crop has none.
           call kelm_kokkos_push_phen_active(kelm_state, logunit)
+          call kelm_kokkos_push_crop_irrigation(kelm_state, cell_lon, irrigate, logunit)
           if (len_trim(finidat) > 0) then
              call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
              if (kelm_use_bgc) call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')

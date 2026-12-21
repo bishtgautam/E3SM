@@ -91,7 +91,7 @@ module kelmKokkosStateMod
                                kELMSetRootStressTcStress, &
                                kELMSetSoilColor, kELMSetSoilAlbedo, kELMSetRhol, kELMSetRhos, &
                                kELMSetCoszen, &
-                               kELMSetPhenActive, kELMSetMonthlyLai, &
+                               kELMSetPhenActive, kELMSetMonthlyLai, kELMSetCropIrrigation, &
                                kELMSetMonthlySai, kELMSetMonthlyHtop, &
                                kELMSetWoody, &
                                kELMSetMonthlyHbot, &
@@ -216,6 +216,7 @@ module kelmKokkosStateMod
   public :: kelm_kokkos_push_latlon
   public :: kelm_push_monthly_phenology
   public :: kelm_kokkos_push_phen_active
+  public :: kelm_kokkos_push_crop_irrigation
   public :: kelm_kokkos_push_forcing
   public :: kelm_kokkos_push_root_statics
   public :: kelm_kokkos_push_snicar_tables
@@ -1539,6 +1540,41 @@ contains
     if (masterproc) write(logunit,*) subname, count(act == 1), ' of ', n_kokkos_patch, ' patches active'
     deallocate(act)
   end subroutine kelm_kokkos_push_phen_active
+
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_kokkos_push_crop_irrigation(elm, lon, irrigate, logunit)
+    !
+    ! The crop surface's irrigation inputs (crop plan C6), with the crop
+    ! surface selected: per crop patch, pftvarcon's irrigated(itype) and
+    ! CanopyFluxes' local-time offset nint(londeg/degpsec) from the patch's
+    ! cell longitude, and lnd_in's irrigate.
+    !
+    use kelmPftvarconMod, only : pftset, pftset_read
+    implicit none
+    type(kELMType), intent(in) :: elm
+    real(r8), intent(in) :: lon(:)       ! per gridcell [degrees]
+    logical , intent(in) :: irrigate
+    integer , intent(in) :: logunit
+    real(r8), parameter :: degpsec = 15._r8/3600.0_r8   ! ELM: elm_varcon degpsec
+    integer, allocatable :: irr(:), tz(:)
+    integer :: kp, ierr
+    character(len=*), parameter :: subname = '(kelm_kokkos_push_crop_irrigation) '
+
+    if (soil_surface_selected /= 1) call shr_sys_abort(subname//'ERROR: crop surface not selected')
+    if (.not. pftset_read) call shr_sys_abort(subname//'ERROR: PFT set not read')
+    if (n_kokkos_patch <= 0) return
+    allocate(irr(n_kokkos_patch), tz(n_kokkos_patch))
+    do kp = 1, n_kokkos_patch
+       irr(kp) = nint(pftset%irrigated(patch_itype(patch_of_kpatch(kp))))
+       tz(kp)  = nint(lon(cell_of_kpatch(kp))/degpsec)
+    end do
+    call kELMSetCropIrrigation(elm, irr, tz, n_kokkos_patch, irrigate, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetCropIrrigation')
+    if (masterproc) write(logunit,*) subname, count(irr == 1), ' of ', n_kokkos_patch, &
+         ' crop patches irrigated; irrigate = ', irrigate
+    deallocate(irr, tz)
+  end subroutine kelm_kokkos_push_crop_irrigation
 
 
   subroutine kelm_kokkos_push_latlon(elm, lat, lon, logunit)
