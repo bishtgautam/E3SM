@@ -55,12 +55,15 @@ contains
     character(len=CL)  :: jelm_python, jelm_path
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
-    character(len=64)  :: numbers(5)
+    logical            :: use_finetop_rad, use_top_solar_rad
+    character(len=64)  :: numbers(7)
     integer :: unit, ierr, mine
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, jelm_python, jelm_path
+         co2_ppmv, hist_nsteps, use_finetop_rad, use_top_solar_rad, jelm_python, jelm_path
 
     case_name = case
+    use_finetop_rad = .false.
+    use_top_solar_rad = .false.
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
@@ -68,6 +71,9 @@ contains
     read(unit, nml=jelm_inparm, iostat=ierr)
     if (ierr /= 0) call shr_sys_abort('jELM: cannot read jelm_inparm in lnd_in')
     close(unit)
+
+    if (use_finetop_rad .and. use_top_solar_rad) call shr_sys_abort( &
+         'jELM: use_finetop_rad and use_top_solar_rad cannot both be true')
 
     call read_domain(inst_name, fatmlndfrc)
     call decompose()
@@ -77,6 +83,7 @@ contains
        write(iulog,*) 'jELM: source       = ', trim(jelm_path)
        write(iulog,*) 'jELM: surface data = ', trim(fsurdat)
        write(iulog,*) 'jELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
+       write(iulog,*) 'jELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
        call shr_sys_flush(iulog)
     end if
 
@@ -85,6 +92,8 @@ contains
     write(numbers(3),'(i0)') ni
     write(numbers(4),'(i0)') start_ymd
     write(numbers(5),'(i0)') hist_nsteps
+    write(numbers(6),'(i0)') merge(1, 0, use_finetop_rad)
+    write(numbers(7),'(i0)') merge(1, 0, use_top_solar_rad)
     options = 'case_name='//trim(case)//new_line('a')// &
          'fsurdat='//trim(fsurdat)//new_line('a')// &
          'paramfile='//trim(paramfile)//new_line('a')// &
@@ -94,7 +103,9 @@ contains
          'dtime='//trim(numbers(2))//new_line('a')// &
          'nlon='//trim(numbers(3))//new_line('a')// &
          'start_ymd='//trim(numbers(4))//new_line('a')// &
-         'hist_nsteps='//trim(numbers(5))
+         'hist_nsteps='//trim(numbers(5))//new_line('a')// &
+         'use_finetop_rad='//trim(numbers(6))//new_line('a')// &
+         'use_top_solar_rad='//trim(numbers(7))
 
     call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
          'start')

@@ -66,6 +66,24 @@
     <values><value>1</value></values>
   </entry>
 
+  <entry id="use_finetop_rad">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Light on sloping terrain at the scale of the grid cell (fineTOP), as in ELM.
+      The surface data must have the terrain fields.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="use_top_solar_rad">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Light among mountains within a grid cell (TOP), as in ELM. The surface data must
+      have the terrain fields. Not together with use_finetop_rad.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="jelm_python" skip_default_entry="true">
     <type>char</type>
     <category>jelm</category>

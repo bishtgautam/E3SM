@@ -4,5 +4,7 @@
 !
 ! hist_nsteps = steps between history records; 0 writes none
 ! fsurdat     = surface data; cells may not have crops or wetland
+! use_finetop_rad   = .true. for light on sloping terrain at the scale of the grid cell
+! use_top_solar_rad = .true. for light among mountains within a grid cell
 ! jelm_path   = folder with the jelm Python package, to run another version of jELM
 !----------------------------------------------------------------------------------

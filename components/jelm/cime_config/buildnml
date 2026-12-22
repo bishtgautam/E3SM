@@ -37,6 +37,9 @@ def buildnml(case, caseroot, compname):
     here = os.path.join(case.get_value("SRCROOT"), "components", "jelm", "cime_config")
     nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_jelm.xml")])
     nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID")})
+    expect(not (nmlgen.get_value("use_finetop_rad") == ".true."
+                and nmlgen.get_value("use_top_solar_rad") == ".true."),
+           "use_finetop_rad and use_top_solar_rad cannot both be true")
     # The running model needs the full path of the interpreter to find its packages.
     python = case.get_value("JELM_PYTHON")
     nmlgen.add_default("jelm_python", value=shutil.which(python) or python)
