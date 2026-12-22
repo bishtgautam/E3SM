@@ -468,7 +468,7 @@ contains
          fi_snw_rds, fi_qflx_snofrz_lyr, fi_snow_depth, fi_h2osno, &
          fi_int_snow, fi_frac_sno, fi_frac_sno_eff, fi_t_grnd, fi_t_h2osfc, &
          fi_qflx_snow_melt, fi_albgrd, fi_albgri, fi_albd, fi_albi, &
-         fi_flx_absdv, fi_flx_absdn, fi_flx_absiv, fi_flx_absin, &
+         fi_grndalb, fi_canrad, fi_flx_absdv, fi_flx_absdn, fi_flx_absiv, fi_flx_absin, &
          fi_mss_bcphi, fi_mss_bcpho, fi_mss_ocphi, fi_mss_ocpho, &
          fi_mss_dst1, fi_mss_dst2, fi_mss_dst3, fi_mss_dst4
     implicit none
@@ -530,6 +530,17 @@ contains
     call glc_set(elm, 'glccol:albd', rr)
     do k = 1, n_glc; rr(k,:) = fi_albi(:, patch_of_kglc(k)); end do
     call glc_set(elm, 'glccol:albi', rr)
+    ! The rest of what the first step's SurfaceRadiation reads (a restart
+    ! written at night holds ftdd = ftii = 0 with albd = 1: with the cold
+    ! start's ftdd = 1 a sunlit first step counts the sun twice). Orders are
+    ! kelmFinidatMod's fi_grndalb_name and fi_canrad_name.
+    call col_rad('glccol:albsod'    , fi_grndalb(:,:,1))
+    call col_rad('glccol:albsoi'    , fi_grndalb(:,:,2))
+    call col_rad('glccol:albsnd_hst', fi_grndalb(:,:,3))
+    call col_rad('glccol:albsni_hst', fi_grndalb(:,:,4))
+    call pch_rad('glccol:ftdd', fi_canrad(:,:,3))
+    call pch_rad('glccol:ftid', fi_canrad(:,:,4))
+    call pch_rad('glccol:ftii', fi_canrad(:,:,5))
     do k = 1, n_glc; ra(k,:) = fi_flx_absdv(:, col_of_kglc(k)); end do
     call glc_set(elm, 'glccol:flx_absdv', ra)
     do k = 1, n_glc; ra(k,:) = fi_flx_absdn(:, col_of_kglc(k)); end do
@@ -548,6 +559,20 @@ contains
     deallocate(r1, rs, rg, rr, ra)
 
   contains
+
+    subroutine col_rad(name, src)
+      character(len=*), intent(in) :: name
+      real(r8), intent(in) :: src(:,:)   ! (numrad, column)
+      do k = 1, n_glc; rr(k,:) = src(:, col_of_kglc(k)); end do
+      call glc_set(elm, name, rr)
+    end subroutine col_rad
+
+    subroutine pch_rad(name, src)
+      character(len=*), intent(in) :: name
+      real(r8), intent(in) :: src(:,:)   ! (numrad, patch)
+      do k = 1, n_glc; rr(k,:) = src(:, patch_of_kglc(k)); end do
+      call glc_set(elm, name, rr)
+    end subroutine pch_rad
 
     subroutine col_1d(name, src)
       character(len=*), intent(in) :: name
