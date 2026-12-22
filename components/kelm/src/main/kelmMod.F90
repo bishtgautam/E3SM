@@ -1394,6 +1394,11 @@ contains
     ! non-FATES branch), and does NOT call it during initialisation for this
     ! configuration -- the initialize2 call is behind use_fates .and.
     ! use_fates_sp. So ELM carries elai = esai = frac_veg_nosno = 0 until the
+          if (kelm_use_crop .and. n_crop_col > 0) then
+             call kelm_kokkos_select_soil_surface(kelm_state, 1)
+             call kelm_bgc_spinup_transition(kelm_state, rest_spinup_state, spinup_state, logunit)
+             call kelm_kokkos_select_soil_surface(kelm_state, 0)
+          end if
     ! first doalb step, which is nstep 2 here, and treats every patch as bare
     ! ground until then. kELM updated phenology unconditionally and so entered
     ! step 0 with a full canopy, routing patches through CanopyFluxes where ELM

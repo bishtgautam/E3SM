@@ -27,7 +27,8 @@ module kelmBgcInitMod
                                  kELMBgcSpinupTransition
   use kelmKokkosStateMod, only : n_kokkos_col, col_of_kcol, n_kokkos_patch, patch_of_kpatch
   use kelmFinidatMod    , only : fi_ncol, fi_npft, kelm_finidat_get
-  use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit, patch_itype
+  use kelmSubgridMod    , only : col_landunit, lun_gridcell, lun_wtgcell, col_wtlunit, patch_itype, &
+                                 lun_itype, istcrop
   use kelmSoilPropMod   , only : bd_soi, cellorg_soi, zsoi
   use kelmBgcParamsMod  , only : dcn_rf, dcn_cwd_fcel, dcn_cwd_flig, dcc_initial_cn, dcc_initial_cp, &
                                  vp_evergreen, vp_woody, vp_leafcn, vp_leafcp, vp_deadwdcn, &
@@ -362,19 +363,31 @@ contains
     integer       , intent(in) :: file_spinup    ! of the run that wrote the file
     integer       , intent(in) :: spinup_state   ! this run's (namelist)
     integer       , intent(in) :: logunit
-    integer :: mode, ierr, i, m1, m2, kind
+    integer :: mode, ierr, i, m1, m2, kind, k, c
+    logical :: unset
     real(r8), allocatable :: buf(:)
     character(len=*), parameter :: subname = '(kelm_bgc_spinup_transition) '
 
     ! Leaving AD divides the slow soil pools by scalaravg, which the AD run
     ! keeps at 0 before year 20 and accumulates over years 20-39
     ! (decomp_rate_constants_cn). ELM would divide by that 0; stop instead.
+    ! A zero-weight crop column is inactive in ELM: its scalaravg stays the
+    ! fill value and its pools are empty, so it is not looked at.
     if (file_spinup == 1 .and. spinup_state == 0) then
        call find(elm, 'bgccol:cnstate.scalaravg', i, m1, m2, kind)
        allocate(buf(m1*m2))
        call kELMRestartFieldGet(elm, i, buf, size(buf), ierr)
        if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: get scalaravg')
-       if (any(buf <= 0._r8) .or. any(buf >= 1.e35_r8)) then
+       unset = .false.
+       do k = 1, m1
+          c = col_of_kcol(k)
+          if (lun_itype(col_landunit(c)) == istcrop .and. &
+              lun_wtgcell(col_landunit(c)) * col_wtlunit(c) <= 0._r8) cycle
+          associate (s => buf((k-1)*m2+1:k*m2))
+            if (any(s <= 0._r8) .or. any(s >= 1.e35_r8)) unset = .true.
+          end associate
+       end do
+       if (unset) then
           write(logunit,*) subname,'ERROR: cannot leave AD spinup: scalaravg is not set.', &
                ' An AD run must pass model year 20, and should reach year 40, before normal spinup'
           call shr_sys_flush(logunit)   ! the abort would lose it
