@@ -197,8 +197,8 @@ not kELM restarts). Lake state restarts (`LAKECOL`, since
 Stage 6.5); urban state restarts (`URBLUN`, since Stage 6.7; every urban
 surface record is indexed by landunit); glacier state restarts (`GLCCOL`).
 
-Wetland will never be supported (owner, 2026-11-22), nor crop: init aborts
-on either. Glacier MEC, the firn model and CISM coupling are not supported.
+Wetland will never be supported (owner, 2026-11-22): init aborts on it, and
+on `PCT_CROP` > 0 without `kelm_use_crop`. Glacier MEC, the firn model and CISM coupling are not supported.
 ELM's default-h0 `QSNOMELT_LYR` (levsno) is not written for any surface.
 `Sl_u10withgusts` and `Flrl_Tqsur`/`Flrl_Tqsub` are exported as 0.
 
@@ -373,6 +373,60 @@ DustDryDep.
   Pamir soils are never wetter than `gwc_thr`, so a `gwc_thr` perturbation goes
   unnoticed there; the negative control perturbs clay instead.
 
+## Prognostic crop (since 2026-12-22)
+
+On with `kelm_use_crop` (compset `I2000KELMCNPCROP`), which needs `kelm_use_bgc`;
+`irrigate` needs `kelm_use_crop`. Off, SP and BGC stay bit-identical. Durable facts:
+
+- **A second soil surface with natural's types.** `cropCol`, `cropPatch` and the
+  crop BGC containers; one column and one patch per CFT (15..50) in every cell,
+  weight 0 included. `SwapSoilSurface` exchanges the natural and crop members, and
+  each soil stage runs on natural, then on crop. Host seeding does the same with
+  `kelm_kokkos_select_soil_surface(state, 1)`, and must select 0 again.
+  **Code that names `naturalCol` outside a stage misses crop**: the restart
+  rebuild of `h2osoi_vol` did, and crop dust ran one step on zero soil water.
+- **Crop-only state** (`grain`, phenology, fertilizer) is in `CropPatchData` and
+  `CropColumnData`. Natural patches never carry it.
+- **A crop landunit has many columns.** A landunit mean is taken over all of
+  them, never over a column's own patch (dust's `tlai_lu`,
+  `kELMSetCropLandunits`). Natural code does not show this: a natural
+  landunit is its one column.
+- **Inactive CFT columns hold ELM's fill value** in a finidat (`scalaravg`, ...).
+  A check over crop columns must skip those of zero weight.
+- **`kelm_crop_skip_zero_weight`** (kELM-only, default off) drops zero-weight
+  CFTs. The layout then differs from ELM's, so an ELM finidat is refused: cold
+  start, or kELM's own restart.
+- **History off the crop landunit follows ELM's cold start**
+  (`RegisterCropOnlyFields`, `HistFieldDef::off_crop`): 0 or missing, per field.
+  With crop on, ELM also counts 14 BGC fields (`SR`, `NEP`, `NBP`, `F_NIT_vr`, ...)
+  as 0 over lake, urban and glacier, where they are missing without crop. Crop
+  fields are registered on every rank, crop cell or not: the write is collective.
+- **AD spinup** works as for BGC: 40 model years, then `spinup_state = 0` on a
+  finidat. kELM can also leave AD on a branch; ELM aborts there.
+- **ELM quirks kept:** irrigated soybean does not fix N; nothing plants in the
+  first year of a cold start; `CONC_O2_SAT` is unstable in ELM's own scheme.
+- **Not exercised:** poplar and willow (fill values in the paramfile), crop fire,
+  GPU.
+- **Test on many unlike cells.** smallville is one cell of 100 % crop: rank
+  layout and the rules off crop need `tools/make_crop_cells.py` (10 cells, both
+  hemispheres, one with lake, urban and glacier).
+
+## The subgrid history tape (h1, since 2026-12-22)
+
+`kelm_hist_fincl2 = 'GPP,TLAI,...'` writes `<case>.kelm.h1.*.nc`, ELM's tape 2
+with `hist_dov2xy = .false.`: every field per patch or per column, with ELM's
+`land1d_`/`cols1d_`/`pfts1d_` metadata, in any mode (SP included). Durable facts:
+
+- **One quoted, comma-separated string**, not ELM's list of strings. Frequency and
+  file length are h0's.
+- Library side `HistorySubgrid.cpp`; its accumulators are restarted (`hist1:*`),
+  so a restart inside the interval keeps the file exact.
+- Compare with ELM's h1 by `tools/compare_h1.py`, which pairs entries by cell,
+  landunit and type, not by position.
+- **Differs from ELM on purpose:** per patch, `FSH` is ELM's `FSH_NODYNLNDUSE`;
+  `TBUILD`, `RAIN` and `SNOW` are per column; multi-level fields hold soil
+  columns only (but `*_ICE` and the lake profiles); lake `INT_SNOW` is missing.
+
 ## Restarts
 
 kELM writes ALL persistent state (`src/main/kelmRestMod.F90`): every field of
@@ -435,6 +489,13 @@ when the coupler's restart alarm rings, dated with the step's END time
   1-rank case from the 2-rank `kelm.r`) reproduces the Jan h0 and the day-31
   restart. Negative control: `lakecol:t_lake` + 1e-6 K in the day-16 restart
   changes 50 of 167 h0 fields. Compare restarts with `cprnc -m` (no time dim).
+- **Crop closure and layout tests (pass, 2026-12-22):** restarts across planting,
+  irrigation, harvest and Jan 1, each in the middle of a month, reproduce the
+  restart, h0 and h1 bit for bit.
+- **A SCRATCH field is not on the file.** If a kernel reads one before writing it,
+  the first step after a restart is wrong and only an h0 that spans the restart
+  shows it. `KELM_RESTART_POISON=1` on the continue run finds these: NaN may
+  remain only in values nothing ever writes (bedrock layers, `dwt_*`).
 - **`natcol:sub_surf_abs_SW` is not reproducible in restarts** (open, found
   2026-11-20): `SurfaceRadiation` runs per natural patch and every patch writes
   the column value, a write race on GPU (ELM's serial loop keeps the last
