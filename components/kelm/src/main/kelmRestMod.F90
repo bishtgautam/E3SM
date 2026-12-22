@@ -69,7 +69,8 @@ module kelmRestMod
   use kelmSpmdMod , only : masterproc, iam, npes, mpicom_lnd
   use kelmIO      , only : pio_subsystem, io_type, io_format
   use kelmHistMod , only : kelm_hist_get_restart_state, kelm_hist_set_restart_state
-  use kelmSubgridMod     , only : lun_gridcell, col_landunit, patch_column
+  use kelmSubgridMod     , only : lun_gridcell, col_landunit, patch_column, &
+                                   num_columns, num_patches, kelm_subgrid_global_pos
   use kelmLakeMod        , only : n_lake, cell_of_klake
   use kelmGlacierMod     , only : n_glc, cell_of_kglc
   use kelmKokkosStateMod , only : n_kokkos_col, n_kokkos_patch, n_kokkos_urb, &
@@ -105,11 +106,12 @@ module kelmRestMod
   integer, parameter :: KIND_TOPO = 0, KIND_CELL = 1, KIND_NATCOL = 2, &
                         KIND_NATPATCH = 3, KIND_URBLUN = 4, KIND_URBCOL = 5, &
                         KIND_URBPATCH = 6, KIND_LAKECOL = 7, KIND_GLCCOL = 10, &
-                        KIND_CROPCOL = 11, KIND_CROPPATCH = 12, NKIND = 12
+                        KIND_CROPCOL = 11, KIND_CROPPATCH = 12, &
+                        KIND_SUBCOL = 13, KIND_SUBPATCH = 14, NKIND = 14
   character(len=10), parameter :: kind_name(0:NKIND) = (/ &
        'topo      ', 'cell      ', 'natcol    ', 'natpatch  ', 'urblun    ', &
        'urbcol    ', 'urbpatch  ', 'lakecol   ', 'unused8   ', 'landunit  ', &
-       'glccol    ', 'cropcol   ', 'croppatch ' /)
+       'glccol    ', 'cropcol   ', 'croppatch ', 'subcol    ', 'subpatch  ' /)
 
   ! One field's layout, agreed across ranks.
   type :: field_t
@@ -526,7 +528,7 @@ contains
     do i = 1, nfld
        f(i)%n2g = n2max(i)
        f(i)%active = n1sum(i) > 0 .and. f(i)%kind /= KIND_TOPO .and. restarted(i)
-       if (skip_hist .and. f(i)%name(1:5) == 'hist:') f(i)%active = .false.
+       if (skip_hist .and. (f(i)%name(1:5) == 'hist:' .or. f(i)%name(1:5) == 'hist1')) f(i)%active = .false.
        if (.not. f(i)%active) cycle
        ! A rank either holds the field for all its entities of that kind or
        ! has none of them; anything else would scramble the positions.
@@ -627,6 +629,8 @@ contains
     case (KIND_GLCCOL);   local_count = n_glc
     case (KIND_CROPCOL);  local_count = n_crop_col
     case (KIND_CROPPATCH); local_count = n_crop_patch
+    case (KIND_SUBCOL);   local_count = num_columns
+    case (KIND_SUBPATCH); local_count = num_patches
     case default
        local_count = 0
        call shr_sys_abort(subname//'ERROR: '//trim(name)//' is allocated, but kind '// &
@@ -643,12 +647,10 @@ contains
     ! decomposition in kelm_init; hist_dof uses the same map).
     !
     integer, intent(in) :: kind, n, ncell, ncell_global
-    integer, allocatable :: cell(:), cnt(:), cntg(:), off(:), occ(:)
-    integer :: e, g, gg, ierr
-    character(len=*), parameter :: subname = '(kelm_rest build_kindmap) '
+    integer, allocatable :: cell(:)
+    integer :: e
 
-    allocate(cell(max(n,1)), cnt(ncell_global), cntg(ncell_global), &
-             off(ncell_global), occ(max(ncell,1)))
+    allocate(cell(max(n,1)))
     do e = 1, n
        select case (kind)
        case (KIND_CELL);     cell(e) = e
@@ -659,33 +661,14 @@ contains
        case (KIND_GLCCOL);   cell(e) = cell_of_kglc(e)
        case (KIND_CROPCOL);  cell(e) = lun_gridcell(col_landunit(col_of_kcrop(e)))
        case (KIND_CROPPATCH); cell(e) = lun_gridcell(col_landunit(patch_column(patch_of_kcropp(e))))
+       case (KIND_SUBCOL);   cell(e) = lun_gridcell(col_landunit(e))
+       case (KIND_SUBPATCH); cell(e) = lun_gridcell(col_landunit(patch_column(e)))
        end select
-       if (cell(e) < 1 .or. cell(e) > ncell) call shr_sys_abort(subname// &
-            'ERROR: entity maps outside this rank''s cells')
-    end do
-
-    cnt = 0
-    do e = 1, n
-       gg = iam + 1 + (cell(e) - 1) * npes
-       cnt(gg) = cnt(gg) + 1
-    end do
-    call mpi_allreduce(cnt, cntg, ncell_global, MPI_INTEGER, MPI_SUM, mpicom_lnd, ierr)
-    off(1) = 0
-    do gg = 2, ncell_global
-       off(gg) = off(gg-1) + cntg(gg-1)
     end do
 
     allocate(kmap(kind)%pos(max(n,1)))
-    kmap(kind)%pos = 0
-    occ = 0
-    do e = 1, n
-       g  = cell(e)
-       gg = iam + 1 + (g - 1) * npes
-       occ(g) = occ(g) + 1
-       kmap(kind)%pos(e) = off(gg) + occ(g)
-    end do
+    call kelm_subgrid_global_pos(n, cell, ncell, ncell_global, kmap(kind)%pos, kmap(kind)%nglob)
     kmap(kind)%n = n
-    kmap(kind)%nglob = sum(cntg)
     kmap(kind)%built = .true.
   end subroutine build_kindmap
 
