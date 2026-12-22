@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+
+<?xml-stylesheet type="text/xsl" href="definitions_variables.xsl" ?>
+
+<definitions_variables>
+
+  <entry id="COMP_LND">
+    <type>char</type>
+    <valid_values>jelm</valid_values>
+    <default_value>jelm</default_value>
+    <group>case_comp</group>
+    <file>env_case.xml</file>
+    <desc>Name of land component</desc>
+  </entry>
+
+  <entry id="JELM_PYTHON">
+    <type>char</type>
+    <default_value>python3</default_value>
+    <group>build_component_jelm</group>
+    <file>env_build.xml</file>
+    <desc>Python interpreter with jax and netCDF4, such as the bin/python of a virtual
+      environment. e3sm.exe links its library, and uses its packages when it runs.
+      It must have been built with a shared library (or macOS framework).</desc>
+  </entry>
+
+  <entry id="ELM_USRDAT_NAME">
+    <type>char</type>
+    <default_value>UNSET</default_value>
+    <group>run_component_jelm</group>
+    <file>env_run.xml</file>
+    <desc>Dataset name for the ELM_USRDAT grid. It keeps ELM's name because
+      cime_config/config_grids.xml uses it to find the domain file.</desc>
+  </entry>
+
+  <description>
+    <desc compset="_JELM">JAX port of the E3SM land model (natural vegetation, satellite phenology):</desc>
+  </description>
+
+  <help>
+    JELM is the differentiable JAX port of the E3SM Land Model. Like ELM, its namelist
+    file is lnd_in; set variables of group jelm_inparm in user_nl_jelm.
+  </help>
+
+</definitions_variables>

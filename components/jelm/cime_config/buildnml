@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+
+"""Namelist creator for jELM."""
+
+import os, shutil, sys
+
+_CIMEROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "cime")
+sys.path.append(os.path.join(_CIMEROOT, "scripts", "Tools"))
+
+from standard_script_setup import *
+from CIME.case import Case
+from CIME.nmlgen import NamelistGenerator
+from CIME.utils import expect, safe_copy
+from CIME.buildnml import create_namelist_infile, parse_input
+
+logger = logging.getLogger(__name__)
+
+###############################################################################
+def buildnml(case, caseroot, compname):
+###############################################################################
+    expect(compname == "jelm", compname)
+    interface = case.get_value("COMP_INTERFACE")
+    expect(interface == "mct",
+           "COMP_INTERFACE is {}, but jELM only has an MCT layer. "
+           "Use create_newcase --driver mct".format(interface))
+    expect(case.get_value("NINST_LND") == 1, "jELM supports a single instance")
+    expect(case.get_value("RUN_TYPE") != "hybrid", "jELM cannot start from an ELM restart")
+    expect(case.get_value("LND_NCPL") == case.get_value("ATM_NCPL"),
+           "jELM needs LND_NCPL equal to ATM_NCPL")
+
+    confdir = os.path.join(caseroot, "Buildconf", "jelmconf")
+    if not os.path.isdir(confdir):
+        os.makedirs(confdir)
+
+    infile = os.path.join(confdir, "namelist_infile")
+    create_namelist_infile(case, os.path.join(caseroot, "user_nl_jelm"), infile)
+    here = os.path.join(case.get_value("SRCROOT"), "components", "jelm", "cime_config")
+    nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_jelm.xml")])
+    nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID")})
+    # The running model needs the full path of the interpreter to find its packages.
+    python = case.get_value("JELM_PYTHON")
+    nmlgen.add_default("jelm_python", value=shutil.which(python) or python)
+
+    data_list = os.path.join(caseroot, "Buildconf", "jelm.input_data_list")
+    if os.path.exists(data_list):
+        os.remove(data_list)
+    lnd_in = os.path.join(confdir, "lnd_in")
+    nmlgen.write_output_file(lnd_in, data_list, groups=["jelm_inparm"])
+
+    rundir = case.get_value("RUNDIR")
+    if os.path.isdir(rundir):
+        safe_copy(lnd_in, os.path.join(rundir, "lnd_in"))
+
+###############################################################################
+def _main_func():
+###############################################################################
+    caseroot = parse_input(sys.argv)
+    with Case(caseroot) as case:
+        buildnml(case, caseroot, "jelm")
+
+if __name__ == "__main__":
+    _main_func()

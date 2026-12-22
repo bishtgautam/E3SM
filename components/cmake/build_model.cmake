@@ -340,6 +340,14 @@ macro(build_model COMP_CLASS COMP_NAME)
           target_include_directories(${TARGET_NAME} PRIVATE ${MOAB_INCLUDE_DIRS})
         endif()
       endif()
+      if (COMP_NAME STREQUAL "jelm")
+        # jELM is Python (JAX), run inside this executable by an embedded
+        # interpreter. components/jelm/cime_config/buildlib_cmake asks JELM_PYTHON
+        # for its headers and library and writes them to this file.
+        include(${MODELCONF_DIR}/jelm_python.cmake)
+        target_include_directories(${TARGET_NAME} PRIVATE ${JELM_PYTHON_INCLUDE_DIR})
+        target_link_libraries(${TARGET_NAME} PRIVATE ${JELM_PYTHON_LINK_LIBRARIES})
+      endif()
       if (COMP_NAME STREQUAL "ww3")
 
         set(WW3_SRC_DIR "${PROJECT_SOURCE_DIR}/ww3/src/WW3/model/src")

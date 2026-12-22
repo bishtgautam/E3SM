@@ -81,3 +81,6 @@
 [submodule "externals/mam4xx"]
 	path = externals/mam4xx
 	url = git@github.com:eagles-project/mam4xx.git
+[submodule "components/jelm/external_models/jelm"]
+	path = components/jelm/external_models/jelm
+	url = git@github.com:bishtgautam/jELM.git

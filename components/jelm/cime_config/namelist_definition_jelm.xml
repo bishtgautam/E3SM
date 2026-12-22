@@ -1,0 +1,84 @@
+<?xml version="1.0"?>
+
+<entry_id version="2.0">
+
+  <entry id="fatmlndfrc">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Land domain file. Set by LND_DOMAIN_PATH and LND_DOMAIN_FILE.</desc>
+    <values><value>$LND_DOMAIN_PATH/$LND_DOMAIN_FILE</value></values>
+  </entry>
+
+  <entry id="fsurdat">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>ELM surface data on the land grid.</desc>
+    <values>
+      <value lnd_grid="1x1_brazil">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610.nc</value>
+      <value lnd_grid="1.9x2.5">lnd/clm2/surfdata_map/surfdata_1.9x2.5_simyr1850_c180306.nc</value>
+    </values>
+  </entry>
+
+  <entry id="paramfile">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>ELM plant and soil parameters.</desc>
+    <values><value>lnd/clm2/paramdata/clm_params_c180301.nc</value></values>
+  </entry>
+
+  <entry id="fsnowoptics">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Optical properties of snow and aerosols (SNICAR).</desc>
+    <values><value>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</value></values>
+  </entry>
+
+  <entry id="fsnowaging">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Growth of snow grains (SNICAR).</desc>
+    <values><value>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</value></values>
+  </entry>
+
+  <entry id="co2_ppmv">
+    <type>real</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Atmospheric CO2 [ppmv].</desc>
+    <values><value>$CCSM_CO2_PPMV</value></values>
+  </entry>
+
+  <entry id="hist_nsteps">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Steps between history records of instantaneous values; 0 for none.</desc>
+    <values><value>1</value></values>
+  </entry>
+
+  <entry id="jelm_python" skip_default_entry="true">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Python interpreter. Set by JELM_PYTHON; change it there and rebuild.</desc>
+  </entry>
+
+  <entry id="jelm_path">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Folder that holds the jelm Python package.</desc>
+    <values><value>$SRCROOT/components/jelm/external_models/jelm</value></values>
+  </entry>
+
+</entry_id>

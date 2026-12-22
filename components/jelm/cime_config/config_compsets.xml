@@ -1,0 +1,19 @@
+<?xml version="1.0"?>
+
+<compsets>
+
+  <help>
+  Compset format is explained in cime_config/allactive/config_compsets.xml
+  </help>
+
+  <compset>
+    <alias>I1850JELM</alias>
+    <lname>1850_DATM%QIA_JELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
+  <compset>
+    <alias>IJELM</alias>
+    <lname>2000_DATM%QIA_JELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
+</compsets>
