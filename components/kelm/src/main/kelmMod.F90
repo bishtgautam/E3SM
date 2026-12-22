@@ -46,7 +46,7 @@ module kelmMod
   use kelmBgcParamsMod      , only : kelm_bgc_settings_t, kelm_bgc_params_push
   use kelmBgcStreamsMod     , only : kelm_bgc_streams_advance
   use kelmBgcInitMod        , only : kelm_bgc_push_surface, kelm_bgc_apply_finidat, kelm_bgc_cold_start, &
-                                      kelm_bgc_spinup_transition, &
+                                      kelm_bgc_spinup_transition, kelm_crop_apply_finidat, kelm_crop_cold_start, &
                                       kelm_bgc_dump_registry, &
                                       bgc_nlevdecomp, bgc_nlevdecomp_full, bgc_npools, bgc_ntrans
   use kelm_mod              , only : kELMType, kELMCreate, kELMDestroy, KELM_SUCCESS, &
@@ -114,6 +114,7 @@ module kelmMod
                                       kelm_kokkos_push_latlon, &
                                       kelm_push_monthly_phenology, &
                                       kelm_kokkos_push_phen_active, kelm_kokkos_push_crop_irrigation, &
+                                      kelm_kokkos_push_crop_phenology, &
                                       kelm_kokkos_push_root_statics, &
                                       kelm_kokkos_push_snicar_tables, &
                                       kelm_kokkos_set_modal_aer, &
@@ -1013,11 +1014,16 @@ contains
           ! natural gets the mask with its monthly phenology, crop has none.
           call kelm_kokkos_push_phen_active(kelm_state, logunit)
           call kelm_kokkos_push_crop_irrigation(kelm_state, cell_lon, irrigate, logunit)
+          if (kelm_use_bgc) call kelm_kokkos_push_crop_phenology(kelm_state, logunit)
           if (len_trim(finidat) > 0) then
              call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
-             if (kelm_use_bgc) call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')
+             if (kelm_use_bgc) then
+                call kelm_bgc_apply_finidat(kelm_state, finidat, spinup_state, logunit, ' ')
+                call kelm_crop_apply_finidat(kelm_state, finidat, logunit)
+             end if
           else if (kelm_use_bgc) then
              call kelm_bgc_cold_start(kelm_state, spinup_state, logunit, ' ')
+             call kelm_crop_cold_start(kelm_state, logunit)
           end if
           call kelm_kokkos_select_soil_surface(kelm_state, 0)
           ! From here the library's step (and its forcing gather) runs every

@@ -43,8 +43,49 @@ module kelmBgcInitMod
   public :: kelm_bgc_spinup_transition
   public :: kelm_bgc_cold_start
   public :: kelm_bgc_dump_registry
+  public :: kelm_crop_apply_finidat
+  public :: kelm_crop_cold_start
 
   integer, parameter :: KIND_NATCOL = 2, KIND_NATPATCH = 3   ! kELM.h KELM_RESTART_KIND_*
+  integer, parameter :: KIND_CROPPATCH = 12
+
+  ! The crop state ELM restarts (crop plan C7), paired with the registry:
+  ! CropType's Restart, the crop accumulators (TREFAV, TDM5/10, GDD*,
+  ! GDDPLANT, GDDTSOI: their _VALUE), veg_es's t_ref2m_min and 20-year GDD
+  ! means, cnstate_vars' crop members, and the crop parts of veg_cs/ns/ps
+  ! and veg_nf/pf. The grain pools are bgcpatch members (R6a), read on the
+  ! crop surface (selected) only; natural patches keep ELM's spval.
+  integer, parameter :: ncrop = 63
+  character(len=40), parameter :: crop_field(ncrop) = [character(len=40) :: &
+       'crop:trefav', 'crop:t_ref2m_min', 'crop:t_ref2m_min_inst', 'crop:t_a5min', &
+       'crop:t_a10min', 'crop:gdd0', 'crop:gdd8', 'crop:gdd10', 'crop:gdd020', 'crop:gdd820', &
+       'crop:gdd1020', 'crop:nyrs_crop_active', 'crop:croplive', 'crop:cropplant', &
+       'crop:harvdate', 'crop:gddplant', 'crop:gddtsoi', 'crop:vf', 'crop:cphase', 'crop:cvt', &
+       'crop:cvp', 'crop:plantmonth', 'crop:plantday', 'crop:harvday', 'crop:crpyld', &
+       'crop:dmyield', 'crop:lt50', 'crop:wdd', 'crop:accfsurv', 'crop:countfsurv', &
+       'crop:fsurv', 'crop:tcrown', 'crop:rateh', 'crop:rated', 'crop:rater', 'crop:rates', &
+       'crop:xt', 'crop:xp', 'crop:xt_bar', 'crop:xp_bar', 'crop:prev_xt_bar', &
+       'crop:prev_xp_bar', 'crop:p2ETo', 'crop:p2ETo_bar', 'crop:prev_p2ETo_bar', &
+       'crop:P2E_rm', 'crop:ETo', 'crop:idop', 'crop:gddmaturity', 'crop:huileaf', &
+       'crop:huigrain', 'crop:cumvd', 'crop:hdidx', 'crop:cs.base.cropseed_deficit', &
+       'crop:ns.base.cropseed_deficit', 'crop:ps.base.cropseed_deficit', 'crop:nf.fert_counter', &
+       'crop:nf.synthfert', 'crop:nf.manure', 'crop:pf.fert_p', &
+       'bgcpatch:cs.base.grain', 'bgcpatch:ns.base.grain', 'bgcpatch:ps.base.grain' ]
+  character(len=24), parameter :: crop_var(ncrop) = [character(len=24) :: &
+       'TREFAV_VALUE', 'T_REF2M_MIN', 'T_REF2M_MIN_INST', 'TDM5_VALUE', &
+       'TDM10_VALUE', 'GDD0_VALUE', 'GDD8_VALUE', 'GDD10_VALUE', 'gdd020', 'gdd820', &
+       'gdd1020', 'nyrs_crop_active', 'croplive', 'cropplant', &
+       'harvdate', 'GDDPLANT_VALUE', 'GDDTSOI_VALUE', 'vf', 'cphase', 'cvt', &
+       'cvp', 'plantmonth', 'plantday', 'harvday', 'crpyld', &
+       'dmyield', 'lt50', 'wdd', 'accfsurv', 'countfsurv', &
+       'fsurv', 'tcrown', 'rateh', 'rated', 'rater', 'rates', &
+       'xt', 'xp', 'xt_bar', 'xp_bar', 'prev_xt_bar', &
+       'prev_xp_bar', 'p2ETo', 'p2ETo_bar', 'prev_p2ETo_bar', &
+       'P2E_rm', 'ETo', 'idop', 'gddmaturity', 'huileaf', &
+       'huigrain', 'cumvd', 'hdidx', 'cropseedc_deficit', &
+       'cropseedn_deficit', 'cropseedp_deficit', 'fert_counter', &
+       'synthfert', 'manure', 'fert_p', &
+       'grainc', 'grainn', 'grainp' ]
 
   ! The converged photosynthesis per canopy half (PhotosynthesisCNData, not
   ! in the registry): written into the step dump for validation.
@@ -714,6 +755,95 @@ contains
     end subroutine set_som
 
   end subroutine kelm_bgc_cold_start
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_crop_apply_finidat(elm, fname, logunit)
+    !
+    ! ELM: CropType :: Restart, the crop accumulators' restart
+    ! (accumulMod, crop_prog), veg_es t_ref2m_min/gdd*20, cnstate_vars'
+    ! crop members, and the crop records of veg_cs/ns/ps and veg_nf/pf
+    ! (crop plan C7): every crop_field from its ELM restart variable. Call
+    ! with the crop surface selected, after kelm_bgc_apply_finidat (whose
+    ! constant spval grain this replaces with the file's).
+    !
+    type(kELMType)  , intent(in) :: elm
+    character(len=*), intent(in) :: fname
+    integer         , intent(in) :: logunit
+    type(file_desc_t) :: ncid
+    integer :: status, m, k, ifld, m1, m2, kind, ierr
+    real(r8), allocatable :: buf(:), v1(:), v2(:,:)
+    character(len=128) :: got
+    character(len=*), parameter :: subname = '(kelm_crop_apply_finidat) '
+
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: cannot open '//trim(fname))
+    do m = 1, ncrop
+       call kELMRestartFieldFind(elm, trim(crop_field(m)), ifld, ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: no registry field '//trim(crop_field(m)))
+       call kELMRestartFieldInfo(elm, ifld, got, m1, m2, kind, ierr)
+       if (kind /= KIND_CROPPATCH .and. kind /= KIND_NATPATCH) &
+            call shr_sys_abort(subname//'ERROR: not a patch field '//trim(crop_field(m)))
+       if (m1 /= n_kokkos_patch) call shr_sys_abort(subname//'ERROR: extent '//trim(crop_field(m)))
+       allocate(buf(m1*max(m2,1)))
+       if (m2 > 0) then
+          allocate(v2(m2, fi_npft))
+          call kelm_finidat_get(ncid, fname, crop_var(m), v2)
+          do k = 1, m1
+             buf((k-1)*m2+1:k*m2) = v2(:, patch_of_kpatch(k))
+          end do
+          deallocate(v2)
+       else
+          allocate(v1(fi_npft))
+          call kelm_finidat_get(ncid, fname, crop_var(m), v1)
+          do k = 1, m1
+             buf(k) = v1(patch_of_kpatch(k))
+          end do
+          deallocate(v1)
+       end if
+       call kELMRestartFieldSet(elm, ifld, buf, size(buf), ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(crop_field(m)))
+       deallocate(buf)
+    end do
+    call pio_closefile(ncid)
+    if (masterproc) then
+       write(logunit,*) subname,ncrop,' crop fields on ',n_kokkos_patch,' crop patches from ',trim(fname)
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine kelm_crop_apply_finidat
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_crop_cold_start(elm, logunit)
+    !
+    ! ELM: veg_cs/ns/ps_init cold start under crop_prog -- the grain pools
+    ! start at 0 on crop patches (kelm_bgc_cold_start leaves natural's
+    ! spval). Every other crop field starts at its allocation value, which
+    ! is ELM's InitAllocate/InitCold value (CropPatchData). Call with the
+    ! crop surface selected, after kelm_bgc_cold_start.
+    !
+    type(kELMType), intent(in) :: elm
+    integer       , intent(in) :: logunit
+    integer :: m, ifld, m1, m2, kind, ierr
+    real(r8), allocatable :: buf(:)
+    character(len=128) :: got
+    character(len=*), parameter :: subname = '(kelm_crop_cold_start) '
+    character(len=24), parameter :: zero_field(3) = [character(len=24) :: &
+         'bgcpatch:cs.base.grain', 'bgcpatch:ns.base.grain', 'bgcpatch:ps.base.grain' ]
+
+    do m = 1, size(zero_field)
+       call kELMRestartFieldFind(elm, trim(zero_field(m)), ifld, ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: no registry field '//trim(zero_field(m)))
+       call kELMRestartFieldInfo(elm, ifld, got, m1, m2, kind, ierr)
+       allocate(buf(m1*max(m2,1)))
+       buf = 0._r8
+       call kELMRestartFieldSet(elm, ifld, buf, size(buf), ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: set '//trim(zero_field(m)))
+       deallocate(buf)
+    end do
+    if (masterproc) then
+       write(logunit,*) subname,'crop cold start on ',n_kokkos_patch,' crop patches'
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine kelm_crop_cold_start
 
   !-----------------------------------------------------------------------
   ! Every BGC registry field, for tools/check_bgc_finidat.py --tag (on a

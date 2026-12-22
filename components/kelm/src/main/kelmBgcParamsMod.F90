@@ -26,7 +26,7 @@ module kelmBgcParamsMod
   use kelmIO         , only : io_type, pio_subsystem
   use kelmSpmdMod    , only : masterproc
   use kelmSoilPropMod, only : nlevgrnd, zsoi, dzsoi, zisoi
-  use kelmPftvarconMod, only : pftset, pftset_read
+  use kelmPftvarconMod, only : pftset, pftset_read, croppar
   use kelm_mod       , only : kELMType, kELMSetBgcParam, kELMFinishBgcParams, KELM_SUCCESS, kELMSetPhotoUseCN
   use iso_c_binding  , only : c_int, c_double
 
@@ -354,6 +354,11 @@ contains
             pftset%nswitchgrass, pftset%nswitchgrassirrig])) v(k) = 0.1_r8
     end do
     call putn(elm, 'vp%sai_lai', v)
+    ! Crop phenology (crop plan C7): ELM's pftvarcon crop members, read by
+    ! kelm_pftvarcon_init (read_crop_params) when use_crop, and
+    ! PhenologyMod's planting days, int(get_calday(MMDD, 0)) on the no-leap
+    ! calendar. Sent only in crop mode: elsewhere the defaults (0) stand.
+    if (allocated(croppar%hybgdd)) call push_crop_params(elm, npft)
     call getv(ncid, fparamfile, 'rootprof_beta', v)
     call putn(elm, 'pft%rootprof_beta', v)
     call pio_closefile(ncid)
@@ -537,5 +542,76 @@ contains
        out = dflt
     end if
   end subroutine get_or
+
+  !-----------------------------------------------------------------------
+  subroutine push_crop_params(elm, npft)
+    ! ELM: pftvarcon crop members, PhenologyMod :: CropPhenologyInit (the
+    ! planting julian days) and the named crop indices.
+    type(kELMType), intent(in) :: elm
+    integer       , intent(in) :: npft
+    real(r8) :: v(0:npft-1)
+    integer :: k
+
+    v = 0._r8
+    do k = 0, npft-1
+       v(k) = merge(1._r8, 0._r8, pftset%iscft(k))
+    end do
+    call putn(elm, 'pft%iscft', v)
+    v = pftset%percrop(0:npft-1);           call putn(elm, 'pft%percrop', v)
+    call putn(elm, 'pft%planttemp', croppar%planttemp(0:npft-1))
+    call putn(elm, 'pft%minplanttemp', croppar%minplanttemp(0:npft-1))
+    call putn(elm, 'pft%gddmin', croppar%gddmin(0:npft-1))
+    call putn(elm, 'pft%hybgdd', croppar%hybgdd(0:npft-1))
+    call putn(elm, 'pft%lfemerg', croppar%lfemerg(0:npft-1))
+    call putn(elm, 'pft%grnfill', croppar%grnfill(0:npft-1))
+    call putn(elm, 'pft%mxmat', croppar%mxmat(0:npft-1))
+    call putn(elm, 'pft%baset', croppar%baset(0:npft-1))
+    call putn(elm, 'pft%mxtmp', croppar%mxtmp(0:npft-1))
+    call putn(elm, 'pft%manunitro', croppar%manunitro(0:npft-1))
+    call putn(elm, 'pft%presharv', croppar%presharv(0:npft-1))
+    call putn(elm, 'pft%fyield', croppar%fyield(0:npft-1))
+    call putn(elm, 'pft%convfact', croppar%convfact(0:npft-1))
+    call plantjday(croppar%mnNHplantdate, 'pft%minplantjday_nh')
+    call plantjday(croppar%mxNHplantdate, 'pft%maxplantjday_nh')
+    call plantjday(croppar%mnSHplantdate, 'pft%minplantjday_sh')
+    call plantjday(croppar%mxSHplantdate, 'pft%maxplantjday_sh')
+    call flag([pftset%nwcereal, pftset%nwcerealirrig], 'pft%crop_wcereal')
+    call flag([pftset%ncorn, pftset%ncornirrig], 'pft%crop_corn')
+    call flag([pftset%nscereal, pftset%nscerealirrig], 'pft%crop_scereal')
+    call flag([pftset%nsoybean, pftset%nsoybeanirrig], 'pft%crop_soybean')
+
+  contains
+
+    subroutine plantjday(mmdd, name)
+      ! ELM: int(get_calday(ymd, 0)) for a MMDD date, no-leap; huge(1) off the CFTs
+      real(r8)        , intent(in) :: mmdd(0:)
+      character(len=*), intent(in) :: name
+      integer, parameter :: cum(12) = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+      integer :: m, d, n
+      do n = 0, npft-1
+         if (pftset%iscft(n)) then
+            m = int(mmdd(n)) / 100
+            d = int(mmdd(n)) - 100*m
+            if (m < 1 .or. m > 12) call shr_sys_abort('(push_crop_params) ERROR: bad planting date')
+            v(n) = real(cum(m) + d, r8)
+         else
+            v(n) = real(huge(1), r8)
+         end if
+      end do
+      call putn(elm, name, v)
+    end subroutine plantjday
+
+    subroutine flag(idx, name)
+      integer         , intent(in) :: idx(:)
+      character(len=*), intent(in) :: name
+      integer :: n
+      v = 0._r8
+      do n = 0, npft-1
+         if (any(idx == n)) v(n) = 1._r8
+      end do
+      call putn(elm, name, v)
+    end subroutine flag
+
+  end subroutine push_crop_params
 
 end module kelmBgcParamsMod
