@@ -13,6 +13,15 @@ module kelmHistMod
   ! write them through a real PIO decomposed write.
   !
   ! See plans/active/2026_08_23_kelm_history_output_plan.md for the design.
+  !
+  ! THE SUBGRID TAPE, h1 (kelm_hist_fincl2; ELM's tape 2 with hist_dov2xy =
+  ! .false.): the fields it names per patch or per column, with ELM's
+  ! dimensions, order and land1d_/cols1d_/pfts1d_ metadata, so a tool pairs
+  ! the two models' files entry by entry. It shares h0's interval and
+  ! records per file. A field sits on the level ELM keeps it on, but for the
+  ! ones ELM holds per landunit, topounit or cell: those are on the column
+  ! (TBUILD, RAIN, ...), except FSH, which is per patch (ELM's per-patch
+  ! sensible heat is FSH_NODYNLNDUSE).
   !-----------------------------------------------------------------------
 
   use shr_kind_mod , only : r8 => shr_kind_r8, r4 => shr_kind_r4
@@ -25,7 +34,13 @@ module kelmHistMod
                              istsoil, istdlak, istice, isturb_tbd, isturb_md, istcrop, &
                              num_patches, patch_column, patch_itype, patch_wtcol, &
                              col_landunit
-  use kelmSurfdataMod, only : natpft
+  use kelmSubgridMod, only : num_columns, col_itype, col_wtlunit, &
+                             icol_roof, kelm_subgrid_global_pos
+  use kelmKokkosStateMod, only : kcol_of_col, kpatch_of_patch, kurb_of_lun, &
+                             kcrop_of_col, kcropp_of_patch, n_crop_col
+  use kelmLakeMod   , only : n_lake, col_of_klake
+  use kelmGlacierMod, only : n_glc, col_of_kglc
+  use kelmSurfdataMod, only : natpft, ncft
   use kelm_mod    , only : kELMType, KELM_SUCCESS, &
                              kELMHistoryActivateDefaults, kELMHistoryActivate, &
                              kELMHistoryActiveCount, kELMHistoryActiveName, &
@@ -33,7 +48,10 @@ module kelmHistMod
                              kELMHistoryActiveIsAvg, kELMHistoryAccumulate, &
                              kELMHistoryNormalize, kELMHistoryGetField, &
                              kELMHistoryReset, kELMHistoryActiveNlev, &
-                             kELMHistoryActiveLevDim
+                             kELMHistoryActiveLevDim, &
+                             kELMHistorySubgridSetLayout, kELMHistorySubgridActivate, &
+                             kELMHistorySubgridCount, kELMHistorySubgridInfo, &
+                             kELMHistorySubgridGet
   use pio
 
   implicit none
@@ -84,8 +102,8 @@ module kelmHistMod
   ! PCT_LANDUNIT on ltype (ELM's max_lunit landunit types) and PCT_NAT_PFT
   ! on natpft, both (n_local, n) in percent.
   integer, parameter :: MAX_LUNIT = 9
-  integer :: ilev_ltype = 0, ilev_natpft = 0
-  real(r8), allocatable :: pct_landunit(:,:), pct_nat_pft(:,:)
+  integer :: ilev_ltype = 0, ilev_natpft = 0, ilev_cft = 0
+  real(r8), allocatable :: pct_landunit(:,:), pct_nat_pft(:,:), pct_cft(:,:)
 
   ! The run's start date (the driver clock's startTime) as days since
   ! 0001-01-01, ELM's base day for mdcur/mscur.
@@ -121,10 +139,45 @@ module kelmHistMod
   integer            :: hist_nrec      = 0
   character(len=256) :: hist_fname     = ' '
   type(file_desc_t)  :: hist_file
-  type(var_desc_t)   :: hv_time, hv_time_bounds, hv_mcdate, hv_mcsec, hv_mdcur, hv_mscur
+  ! A file's per-record time variables.
+  type :: time_vars_t
+     type(var_desc_t) :: time, time_bounds, mcdate, mcsec, mdcur, mscur
+  end type time_vars_t
+  type(time_vars_t)  :: hv_time
   type(var_desc_t), allocatable :: hv_field(:)
 
   real(r4), parameter :: HIST_FILL = 1.0e36_r4
+
+  ! The subgrid tape h1. nfields1 = 0: no such tape.
+  integer :: nfields1 = 0
+  type :: sub_field_t
+     character(len=32)  :: name = ' '
+     character(len=128) :: units = ' '
+     character(len=256) :: long_name = ' '
+     integer :: is_patch = 0, nlev = 0, avgflag = 0
+     integer :: ilev = 0, idec = 0      ! into sub_levdim_*, sub_iodesc
+     type(var_desc_t) :: vid
+  end type sub_field_t
+  type(sub_field_t), allocatable :: field1(:)
+  character(len=16) :: sub_levdim_name(MAX_LEVDIM) = ' '
+  integer           :: sub_levdim_n(MAX_LEVDIM) = 0
+  integer           :: nsub_levdim = 0
+  ! Global positions and counts of this rank's landunits, columns, patches.
+  integer, parameter :: LEV_LUN = 1, LEV_COL = 2, LEV_PCH = 3
+  character(len=8), parameter :: sub_dimname(3) = (/ 'landunit', 'column  ', 'pft     ' /)
+  type :: sub_dim_t
+     integer :: n = 0, nglob = 0
+     integer, allocatable :: pos(:)
+     type(io_desc_t) :: io_int, io_dbl
+  end type sub_dim_t
+  type(sub_dim_t) :: sub_dim(3)
+  logical, allocatable :: lun_active(:), col_active(:), pch_active(:)
+  type(io_desc_t) :: sub_iodesc(2*(MAX_LEVDIM+1))   ! (level, single or levdim)
+  logical         :: sub_iodesc_built(2*(MAX_LEVDIM+1)) = .false.
+  integer, allocatable :: hist_ixy(:), hist_jxy(:)   ! (n_local), ELM's 2-d cell indices
+  character(len=256) :: hist_fname1 = ' '
+  type(file_desc_t)  :: hist_file1
+  type(time_vars_t)  :: hv_time1
 
 contains
 
@@ -183,7 +236,7 @@ contains
   subroutine kelm_hist_init(kelm_state, logunit, caseid, kelm_hist_fincl, &
                              hist_year, month, day, n_local_cells, num_cells_global_in, &
                              natural_id_cells_owned, lonc_g, latc_g, areac_g, &
-                             nhtfrq, mfilt, empty_htapes)
+                             nhtfrq, mfilt, empty_htapes, fincl2, nlon_g)
     !
     ! Activate the C++-side default fields plus any namelist additions,
     ! build the local staging buffers and the PIO decomposed-write map, and
@@ -202,6 +255,8 @@ contains
     integer             , intent(in) :: nhtfrq        ! 0 monthly, < 0 every -nhtfrq hours
     integer             , intent(in) :: mfilt         ! records per file
     logical             , intent(in) :: empty_htapes  ! only kelm_hist_fincl's fields
+    character(len=*)    , intent(in) :: fincl2        ! the h1 tape's fields, blank for none
+    integer             , intent(in) :: nlon_g        ! the domain's ni
 
     integer :: ierr, i, is_avg, l, c, p, g
     real(r8) :: re_km
@@ -230,7 +285,7 @@ contains
             call shr_sys_abort(subname//'ERROR: kELMHistoryActivateDefaults failed')
     end if
 
-    call kelm_hist_fincl_parse(kelm_state, kelm_hist_fincl, logunit)
+    call kelm_hist_fincl_parse(kelm_state, kelm_hist_fincl, 1, logunit)
 
     nfields = kELMHistoryActiveCount(kelm_state, ierr)
     if (ierr /= KELM_SUCCESS) &
@@ -238,6 +293,8 @@ contains
 
     if (nfields == 0) then
        if (masterproc) write(logunit,*) subname,'no history fields active; history output disabled'
+       if (len_trim(fincl2) > 0) call shr_sys_abort(subname//'ERROR: kelm_hist_fincl2 needs '// &
+            'at least one h0 field')
        return
     end if
 
@@ -276,6 +333,12 @@ contains
     ilev_ltype  = kelm_hist_levdim('ltype', MAX_LUNIT)
     ilev_natpft = kelm_hist_levdim('natpft', natpft)
     allocate(pct_landunit(n_local, MAX_LUNIT), pct_nat_pft(n_local, natpft))
+    ! ELM: subgridWeightsMod adds PCT_CFT only where the surface file has CFTs.
+    if (ncft > 0) then
+       ilev_cft = kelm_hist_levdim('cft', ncft)
+       allocate(pct_cft(n_local, ncft))
+       pct_cft = 0.0_r8
+    end if
     pct_landunit = 0.0_r8
     pct_nat_pft  = 0.0_r8
     do l = 1, num_landunits
@@ -287,9 +350,14 @@ contains
     do p = 1, num_patches
        c = patch_column(p)
        l = col_landunit(c)
-       if (lun_itype(l) /= istsoil) cycle
        g = lun_gridcell(l)
        if (g < 1 .or. g > n_local) cycle
+       if (ilev_cft > 0 .and. lun_itype(l) == istcrop) then
+          if (patch_itype(p) >= natpft .and. patch_itype(p) < natpft + ncft) &
+               pct_cft(g, patch_itype(p)-natpft+1) = pct_cft(g, patch_itype(p)-natpft+1) + &
+               100.0_r8*col_wtlunit(c)*patch_wtcol(p)
+       end if
+       if (lun_itype(l) /= istsoil) cycle
        if (patch_itype(p) >= 0 .and. patch_itype(p) < natpft) &
             pct_nat_pft(g, patch_itype(p)+1) = pct_nat_pft(g, patch_itype(p)+1) + &
             100.0_r8*patch_wtcol(p)
@@ -345,6 +413,15 @@ contains
        end block
     end do
 
+    if (len_trim(fincl2) > 0) then
+       allocate(hist_ixy(n_local), hist_jxy(n_local))
+       do i = 1, n_local
+          hist_ixy(i) = mod(natural_id_cells_owned(i) - 1, nlon_g) + 1
+          hist_jxy(i) = (natural_id_cells_owned(i) - 1) / nlon_g + 1
+       end do
+       call kelm_hist_sub_init(kelm_state, fincl2, logunit)
+    end if
+
     hist_start_year  = hist_year
     hist_start_month = month
     hist_start_day   = day
@@ -367,16 +444,18 @@ contains
   end subroutine kelm_hist_init
 
   !-----------------------------------------------------------------------
-  subroutine kelm_hist_fincl_parse(kelm_state, spec, logunit)
+  subroutine kelm_hist_fincl_parse(kelm_state, spec, tape, logunit)
     !
     ! kelm_hist_fincl names fields to activate BEYOND the C++-side
-    ! defaults -- additions/overrides, not a full restatement. Same
+    ! defaults -- additions/overrides, not a full restatement;
+    ! kelm_hist_fincl2 (tape 2) names every field of the subgrid tape. Same
     ! comma-separated-string shape as kelm_kernels_parse
     ! (kelmKernelMod.F90), reused deliberately.
     !
     implicit none
     type(kELMType) , intent(in) :: kelm_state
     character(len=*), intent(in) :: spec
+    integer          , intent(in) :: tape      ! 1: h0, 2: the subgrid tape h1
     integer          , intent(in) :: logunit
 
     integer :: ib, ie, n, ierr
@@ -397,12 +476,16 @@ contains
 
        token = adjustl(spec(ib:ie))
        if (len_trim(token) > 0) then
-          call kELMHistoryActivate(kelm_state, trim(token), ierr)
+          if (tape == 1) then
+             call kELMHistoryActivate(kelm_state, trim(token), ierr)
+          else
+             call kELMHistorySubgridActivate(kelm_state, trim(token), ierr)
+          end if
           if (ierr /= KELM_SUCCESS) then
              write(logunit,*) subname,'ERROR: could not activate "',trim(token), &
-                  '" from kelm_hist_fincl -- unknown field name or already active'
+                  '" from the fincl list of tape ',tape,' -- unknown field name or already active'
              call shr_sys_flush(logunit)
-             call shr_sys_abort(subname//'ERROR: kelm_hist_fincl names an unknown '// &
+             call shr_sys_abort(subname//'ERROR: kelm_hist_fincl or kelm_hist_fincl2 names an unknown '// &
                   'or duplicate field: "'//trim(token)//'"')
           end if
        end if
@@ -541,6 +624,7 @@ contains
     if (.not. hist_file_open) call kelm_hist_open_file(logunit, year, month, day, tod)
     hist_nrec = hist_nrec + 1
     call kelm_hist_write_record(year, month, day, tod, logunit)
+    if (nfields1 > 0) call kelm_hist_sub_write_record(kelm_state, logunit)
 
     call kELMHistoryReset(kelm_state, ierr)
     if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistoryReset failed')
@@ -600,7 +684,7 @@ contains
     integer, intent(in) :: logunit
     integer, intent(in) :: end_year, end_month, end_day, end_tod
 
-    type(var_desc_t)  :: vid_lon, vid_lat, vid_area, vid_pctl, vid_pctp
+    type(var_desc_t)  :: vid_lon, vid_lat, vid_area, vid_pctl, vid_pctp, vid_pctc
     integer :: dimid_lndgrid, dimid_time, dimid_histint, dimid_lev(MAX_LEVDIM)
     integer :: ierr, ifld, k
     logical :: pct_has_time
@@ -645,27 +729,7 @@ contains
     if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var area failed')
     ierr = PIO_put_att(hist_file, vid_area, 'units', 'km^2')
 
-    ! Time / time_bounds. NOT part of the lndgrid decomposition -- one value
-    ! per record, written collectively in kelm_hist_write_record.
-    ierr = PIO_def_var(hist_file, 'time', PIO_double, (/dimid_time/), hv_time)
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var time failed')
-    ierr = PIO_put_att(hist_file, hv_time, 'units', 'days since 0001-01-01 00:00:00')
-    ierr = PIO_put_att(hist_file, hv_time, 'calendar', trim(shr_cal_noleap))
-    ierr = PIO_put_att(hist_file, hv_time, 'bounds', 'time_bounds')
-    ierr = PIO_def_var(hist_file, 'time_bounds', PIO_double, (/dimid_histint, dimid_time/), &
-         hv_time_bounds)
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var time_bounds failed')
-
-    ! ELM's per-record date metadata, at the record's end time.
-    ierr = PIO_def_var(hist_file, 'mcdate', PIO_int, (/dimid_time/), hv_mcdate)
-    ierr = PIO_put_att(hist_file, hv_mcdate, 'long_name', 'current date (YYYYMMDD)')
-    ierr = PIO_def_var(hist_file, 'mcsec', PIO_int, (/dimid_time/), hv_mcsec)
-    ierr = PIO_put_att(hist_file, hv_mcsec, 'long_name', 'current seconds of current date')
-    ierr = PIO_put_att(hist_file, hv_mcsec, 'units', 's')
-    ierr = PIO_def_var(hist_file, 'mdcur', PIO_int, (/dimid_time/), hv_mdcur)
-    ierr = PIO_put_att(hist_file, hv_mdcur, 'long_name', 'current day (from base day)')
-    ierr = PIO_def_var(hist_file, 'mscur', PIO_int, (/dimid_time/), hv_mscur)
-    ierr = PIO_put_att(hist_file, hv_mscur, 'long_name', 'current seconds of current day')
+    call kelm_hist_def_time(hist_file, dimid_time, dimid_histint, hv_time)
 
     ! Subgrid fractions.
     if (pct_has_time) then
@@ -693,6 +757,20 @@ contains
          '% of each PFT on the natural vegetation (i.e., soil) landunit')
     ierr = PIO_put_att(hist_file, vid_pctp, '_FillValue', HIST_FILL)
     ierr = PIO_put_att(hist_file, vid_pctp, 'missing_value', HIST_FILL)
+    if (ilev_cft > 0) then
+       if (pct_has_time) then
+          ierr = PIO_def_var(hist_file, 'PCT_CFT', PIO_real, &
+               (/dimid_lndgrid, dimid_lev(ilev_cft), dimid_time/), vid_pctc)
+       else
+          ierr = PIO_def_var(hist_file, 'PCT_CFT', PIO_real, &
+               (/dimid_lndgrid, dimid_lev(ilev_cft)/), vid_pctc)
+       end if
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var PCT_CFT failed')
+       ierr = PIO_put_att(hist_file, vid_pctc, 'units', '%')
+       ierr = PIO_put_att(hist_file, vid_pctc, 'long_name', '% of each crop on the crop landunit')
+       ierr = PIO_put_att(hist_file, vid_pctc, '_FillValue', HIST_FILL)
+       ierr = PIO_put_att(hist_file, vid_pctc, 'missing_value', HIST_FILL)
+    end if
 
     ! Accumulating fields.
     if (allocated(hv_field)) deallocate(hv_field)
@@ -746,11 +824,443 @@ contains
     call PIO_write_darray(hist_file, vid_pctp, levdim_iodesc(ilev_natpft), wbuf2, ierr)
     if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
     deallocate(wbuf2)
+    if (ilev_cft > 0) then
+       if (pct_has_time) call PIO_setframe(hist_file, vid_pctc, 1_PIO_OFFSET_KIND, ierr)
+       allocate(wbuf2(n_local*ncft))
+       wbuf2 = real(reshape(pct_cft, (/n_local*ncft/)), r4)
+       call PIO_write_darray(hist_file, vid_pctc, levdim_iodesc(ilev_cft), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_CFT failed')
+       deallocate(wbuf2)
+    end if
+
+    if (nfields1 > 0) then
+       hist_fname1 = trim(hist_caseid)//'.kelm.h1.'//trim(cdate)//'.nc'
+       call kelm_hist_sub_open_file()
+    end if
 
     hist_file_open = .true.
     hist_nrec = 0
 
   end subroutine kelm_hist_open_file
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_def_time(file, dimid_time, dimid_histint, v)
+    !
+    ! Define a file's time, time_bounds and ELM's per-record date metadata
+    ! (at the record's end time). One value per record, written collectively
+    ! by kelm_hist_put_time.
+    !
+    type(file_desc_t), intent(inout) :: file
+    integer          , intent(in)    :: dimid_time, dimid_histint
+    type(time_vars_t), intent(inout) :: v
+    integer :: ierr
+    character(len=*), parameter :: subname = '(kelm_hist_def_time) '
+
+    ierr = PIO_def_var(file, 'time', PIO_double, (/dimid_time/), v%time)
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var time failed')
+    ierr = PIO_put_att(file, v%time, 'units', 'days since 0001-01-01 00:00:00')
+    ierr = PIO_put_att(file, v%time, 'calendar', trim(shr_cal_noleap))
+    ierr = PIO_put_att(file, v%time, 'bounds', 'time_bounds')
+    ierr = PIO_def_var(file, 'time_bounds', PIO_double, (/dimid_histint, dimid_time/), &
+         v%time_bounds)
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var time_bounds failed')
+
+    ierr = PIO_def_var(file, 'mcdate', PIO_int, (/dimid_time/), v%mcdate)
+    ierr = PIO_put_att(file, v%mcdate, 'long_name', 'current date (YYYYMMDD)')
+    ierr = PIO_def_var(file, 'mcsec', PIO_int, (/dimid_time/), v%mcsec)
+    ierr = PIO_put_att(file, v%mcsec, 'long_name', 'current seconds of current date')
+    ierr = PIO_put_att(file, v%mcsec, 'units', 's')
+    ierr = PIO_def_var(file, 'mdcur', PIO_int, (/dimid_time/), v%mdcur)
+    ierr = PIO_put_att(file, v%mdcur, 'long_name', 'current day (from base day)')
+    ierr = PIO_def_var(file, 'mscur', PIO_int, (/dimid_time/), v%mscur)
+    ierr = PIO_put_att(file, v%mscur, 'long_name', 'current seconds of current day')
+  end subroutine kelm_hist_def_time
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_put_time(file, v, start_days, end_days, year, month, day, tod)
+    !
+    ! Record hist_nrec's time metadata; (year, month, day, tod) is its end.
+    !
+    type(file_desc_t), intent(inout) :: file
+    type(time_vars_t), intent(inout) :: v
+    real(r8), intent(in) :: start_days, end_days   ! days since 0001-01-01
+    integer , intent(in) :: year, month, day, tod
+    integer  :: ierr, ival(1)
+    real(r8) :: tb(2,1), tval(1)
+    character(len=*), parameter :: subname = '(kelm_hist_put_time) '
+
+    tval(1) = end_days
+    tb(1,1) = start_days
+    tb(2,1) = end_days
+    ierr = PIO_put_var(file, v%time, (/hist_nrec/), tval(1))
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var time failed')
+    ierr = PIO_put_var(file, v%time_bounds, (/1,hist_nrec/), (/2,1/), tb)
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var time_bounds failed')
+    ival(1) = year*10000 + month*100 + day
+    ierr = PIO_put_var(file, v%mcdate, (/hist_nrec/), ival(1))
+    ival(1) = tod
+    ierr = PIO_put_var(file, v%mcsec, (/hist_nrec/), ival(1))
+    ! Whole days and seconds since the base date, as ELM's get_curr_time.
+    ival(1) = int(end_days - hist_base_days + 1.0e-9_r8)
+    ierr = PIO_put_var(file, v%mdcur, (/hist_nrec/), ival(1))
+    ival(1) = nint((end_days - hist_base_days - real(int(end_days - hist_base_days + &
+         1.0e-9_r8), r8)) * 86400.0_r8)
+    ierr = PIO_put_var(file, v%mscur, (/hist_nrec/), ival(1))
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var date metadata failed')
+  end subroutine kelm_hist_put_time
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_sub_init(kelm_state, fincl2, logunit)
+    !
+    ! The subgrid tape: hand the library ELM's column and patch lists,
+    ! activate the fields fincl2 names, and build the global positions
+    ! and decompositions of the file's subgrid dimensions.
+    !
+    type(kELMType)  , intent(in) :: kelm_state
+    character(len=*), intent(in) :: fincl2
+    integer         , intent(in) :: logunit
+
+    integer, allocatable :: csurf(:), cidx(:), ccell(:), cact(:), psurf(:), pidx(:), pact(:)
+    integer, allocatable :: cell(:), dof(:)
+    real(r8), allocatable :: wt_ice(:)
+    character(len=16) :: levname
+    integer :: l, c, p, k, i, d, n, nl, ierr
+    character(len=*), parameter :: subname = '(kelm_hist_sub_init) '
+
+    ! Active, as ELM's subgridWeightsMod is_active_{l,c,p}: a landunit with
+    ! weight, or the natural one unless the cell is all glacier; every column
+    ! of an active urban landunit, else a column with weight; a patch with
+    ! weight on an active column.
+    allocate(lun_active(num_landunits), col_active(num_columns), pch_active(num_patches))
+    allocate(wt_ice(n_local))
+    wt_ice = 0.0_r8
+    do l = 1, num_landunits
+       if (lun_itype(l) == istice) wt_ice(lun_gridcell(l)) = lun_wtgcell(l)
+    end do
+    do l = 1, num_landunits
+       lun_active(l) = lun_wtgcell(l) > 0.0_r8 .or. &
+            (lun_itype(l) == istsoil .and. wt_ice(lun_gridcell(l)) /= 1.0_r8)
+    end do
+
+    allocate(csurf(num_columns), cidx(num_columns), ccell(num_columns), cact(num_columns), &
+             psurf(num_patches), pidx(num_patches), pact(num_patches))
+    cidx = -1
+    do k = 1, n_lake
+       csurf(col_of_klake(k)) = 2; cidx(col_of_klake(k)) = k - 1
+    end do
+    do k = 1, n_glc
+       csurf(col_of_kglc(k)) = 3; cidx(col_of_kglc(k)) = k - 1
+    end do
+    do c = 1, num_columns
+       l = col_landunit(c)
+       if (lun_itype(l) == istsoil) then
+          csurf(c) = 0; cidx(c) = kcol_of_col(c)
+       else if (lun_itype(l) == istcrop .and. n_crop_col > 0) then
+          csurf(c) = 1; cidx(c) = kcrop_of_col(c)
+       else if (lun_itype(l) >= isturb_tbd .and. lun_itype(l) <= isturb_md) then
+          csurf(c) = 4 + col_itype(c) - icol_roof; cidx(c) = kurb_of_lun(l)
+       end if
+       ccell(c) = lun_gridcell(l) - 1
+       col_active(c) = lun_active(l) .and. (col_wtlunit(c) > 0.0_r8 .or. &
+            (lun_itype(l) >= isturb_tbd .and. lun_itype(l) <= isturb_md))
+       if (cidx(c) < 0) then
+          ! A column no kELM surface holds: zero weight, skipped at allocation.
+          if (col_active(c)) call shr_sys_abort(subname//'ERROR: an active column is on '// &
+               'no kELM surface')
+          csurf(c) = 0; cidx(c) = 0
+       end if
+    end do
+    do p = 1, num_patches
+       c = patch_column(p)
+       psurf(p) = csurf(c)
+       pidx(p)  = cidx(c)
+       pch_active(p) = col_active(c) .and. patch_wtcol(p) > 0.0_r8
+       if (lun_itype(col_landunit(c)) == istsoil) pidx(p) = kpatch_of_patch(p)
+       if (lun_itype(col_landunit(c)) == istcrop .and. psurf(p) == 1) pidx(p) = kcropp_of_patch(p)
+    end do
+    cact = merge(1, 0, col_active)
+    pact = merge(1, 0, pch_active)
+    call kELMHistorySubgridSetLayout(kelm_state, num_columns, csurf, cidx, ccell, cact, &
+         num_patches, psurf, pidx, patch_column(1:num_patches) - 1, pact, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistorySubgridSetLayout failed')
+
+    call kelm_hist_fincl_parse(kelm_state, fincl2, 2, logunit)
+    nfields1 = kELMHistorySubgridCount(kelm_state, ierr)
+
+    ! The subgrid dimensions: ELM's order, on any rank layout.
+    sub_dim(LEV_LUN)%n = num_landunits
+    sub_dim(LEV_COL)%n = num_columns
+    sub_dim(LEV_PCH)%n = num_patches
+    do d = 1, 3
+       n = sub_dim(d)%n
+       allocate(cell(n), sub_dim(d)%pos(n))
+       do i = 1, n
+          select case (d)
+          case (LEV_LUN); cell(i) = lun_gridcell(i)
+          case (LEV_COL); cell(i) = lun_gridcell(col_landunit(i))
+          case (LEV_PCH); cell(i) = lun_gridcell(col_landunit(patch_column(i)))
+          end select
+       end do
+       call kelm_subgrid_global_pos(n, cell, n_local, num_global, sub_dim(d)%pos, sub_dim(d)%nglob)
+       call PIO_initdecomp(pio_subsystem, PIO_int, (/sub_dim(d)%nglob/), sub_dim(d)%pos, &
+            sub_dim(d)%io_int)
+       call PIO_initdecomp(pio_subsystem, PIO_double, (/sub_dim(d)%nglob/), sub_dim(d)%pos, &
+            sub_dim(d)%io_dbl)
+       deallocate(cell)
+    end do
+
+    allocate(field1(nfields1))
+    do i = 1, nfields1
+       levname = ' '
+       call kELMHistorySubgridInfo(kelm_state, i-1, field1(i)%name, field1(i)%units, &
+            field1(i)%long_name, levname, field1(i)%is_patch, field1(i)%nlev, &
+            field1(i)%avgflag, ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistorySubgridInfo failed')
+       if (field1(i)%nlev > 0) then
+          do k = 1, nsub_levdim
+             if (sub_levdim_name(k) == levname) exit
+          end do
+          if (k > nsub_levdim) then
+             if (k > MAX_LEVDIM) call shr_sys_abort(subname//'ERROR: too many level dimensions')
+             nsub_levdim = k
+             sub_levdim_name(k) = levname
+             sub_levdim_n(k) = field1(i)%nlev
+          end if
+          if (sub_levdim_n(k) /= field1(i)%nlev) call shr_sys_abort(subname//'ERROR: level '// &
+               'dimension '//trim(levname)//' used with two different sizes')
+          field1(i)%ilev = k
+       end if
+       ! One real decomposition per (column or patch, level dimension) in use.
+       k = 1 + field1(i)%ilev + field1(i)%is_patch * (MAX_LEVDIM + 1)
+       field1(i)%idec = k
+       if (sub_iodesc_built(k)) cycle
+       d = LEV_COL + field1(i)%is_patch
+       nl = max(field1(i)%nlev, 1)
+       n = sub_dim(d)%n
+       allocate(dof(n*nl))
+       do l = 1, nl
+          dof((l-1)*n+1 : l*n) = (l-1)*sub_dim(d)%nglob + sub_dim(d)%pos(1:n)
+       end do
+       if (field1(i)%nlev > 0) then
+          call PIO_initdecomp(pio_subsystem, PIO_real, (/sub_dim(d)%nglob, nl/), dof, sub_iodesc(k))
+       else
+          call PIO_initdecomp(pio_subsystem, PIO_real, (/sub_dim(d)%nglob/), dof, sub_iodesc(k))
+       end if
+       sub_iodesc_built(k) = .true.
+       deallocate(dof)
+    end do
+
+    if (masterproc) then
+       write(logunit,*) subname,'h1, the subgrid tape: ',nfields1,' fields on ', &
+            sub_dim(LEV_COL)%nglob,' columns and ',sub_dim(LEV_PCH)%nglob,' patches'
+       do i = 1, nfields1
+          write(logunit,*) subname,'   ',trim(field1(i)%name),' per ', &
+               trim(sub_dimname(LEV_COL + field1(i)%is_patch)),' [',trim(field1(i)%units),']'
+       end do
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine kelm_hist_sub_init
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_sub_open_file()
+    !
+    ! Create the h1 file: dimensions, ELM's per-entry metadata
+    ! (hfields_1dinfo's land1d_*, cols1d_*, pfts1d_*) and the fields.
+    !
+    type(var_desc_t) :: vint(3,6), vdbl(3,5)
+    integer :: dimid(3), dimid_lev(MAX_LEVDIM), dimid_time, dimid_histint
+    integer :: ierr, i, k, d, n
+    character(len=7), parameter :: pre(3) = (/ 'land1d_', 'cols1d_', 'pfts1d_' /)
+    character(len=8), parameter :: what(3) = (/ 'landunit', 'column  ', 'pft     ' /)
+    integer , allocatable :: ib(:)
+    real(r8), allocatable :: db(:)
+    character(len=*), parameter :: subname = '(kelm_hist_sub_open_file) '
+
+    ierr = PIO_createfile(pio_subsystem, hist_file1, io_type, trim(hist_fname1), &
+         ior(PIO_CLOBBER, io_format))
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_createfile failed for '// &
+         trim(hist_fname1))
+    do d = 1, 3
+       ierr = PIO_def_dim(hist_file1, trim(sub_dimname(d)), sub_dim(d)%nglob, dimid(d))
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_dim failed')
+    end do
+    do k = 1, nsub_levdim
+       ierr = PIO_def_dim(hist_file1, trim(sub_levdim_name(k)), sub_levdim_n(k), dimid_lev(k))
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_dim failed')
+    end do
+    ierr = PIO_def_dim(hist_file1, 'time', PIO_UNLIMITED, dimid_time)
+    ierr = PIO_def_dim(hist_file1, 'hist_interval', 2, dimid_histint)
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_dim failed')
+    call kelm_hist_def_time(hist_file1, dimid_time, dimid_histint, hv_time1)
+
+    do d = 1, 3
+       call defd(d, 1, 'lon', 'longitude', 'degrees_east')
+       call defd(d, 2, 'lat', 'latitude', 'degrees_north')
+       call defd(d, 3, 'wtgcell', 'weight relative to corresponding gridcell', ' ')
+       call defi(d, 1, 'ixy', '2d longitude index of corresponding '//trim(what(d)))
+       call defi(d, 2, 'jxy', '2d latitude index of corresponding '//trim(what(d)))
+       call defi(d, 3, 'active', 'true => do computations on this '//trim(what(d)))
+       if (d == LEV_LUN) then
+          call defi(d, 4, 'ityplunit', 'landunit type (vegetated,urban,lake,wetland,glacier or glacier_mec)')
+       else
+          call defd(d, 4, 'wtlunit', 'weight relative to corresponding landunit', ' ')
+          call defi(d, 4, 'itype_lunit', 'landunit type (vegetated,urban,lake,wetland,glacier or glacier_mec)')
+       end if
+       if (d == LEV_PCH) then
+          call defd(d, 5, 'wtcol', 'weight relative to corresponding column', ' ')
+          call defi(d, 5, 'itype_veg', 'pft vegetation type')
+       end if
+    end do
+
+    do i = 1, nfields1
+       d = LEV_COL + field1(i)%is_patch
+       if (field1(i)%nlev > 0) then
+          ierr = PIO_def_var(hist_file1, trim(field1(i)%name), PIO_real, &
+               (/dimid(d), dimid_lev(field1(i)%ilev), dimid_time/), field1(i)%vid)
+       else
+          ierr = PIO_def_var(hist_file1, trim(field1(i)%name), PIO_real, &
+               (/dimid(d), dimid_time/), field1(i)%vid)
+       end if
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var failed for '// &
+            trim(field1(i)%name))
+       ierr = PIO_put_att(hist_file1, field1(i)%vid, 'long_name', trim(field1(i)%long_name))
+       ierr = PIO_put_att(hist_file1, field1(i)%vid, 'units', trim(field1(i)%units))
+       select case (field1(i)%avgflag)
+       case (0); ierr = PIO_put_att(hist_file1, field1(i)%vid, 'cell_methods', 'time: mean')
+       case (2); ierr = PIO_put_att(hist_file1, field1(i)%vid, 'cell_methods', 'time: maximum')
+       case (3); ierr = PIO_put_att(hist_file1, field1(i)%vid, 'cell_methods', 'time: minimum')
+       end select
+       ierr = PIO_put_att(hist_file1, field1(i)%vid, '_FillValue', HIST_FILL)
+       ierr = PIO_put_att(hist_file1, field1(i)%vid, 'missing_value', HIST_FILL)
+    end do
+    ierr = PIO_enddef(hist_file1)
+    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_enddef failed for '// &
+         trim(hist_fname1))
+
+    do d = 1, 3
+       n = sub_dim(d)%n
+       allocate(ib(n), db(n))
+       do k = 1, 5
+          if (d < LEV_PCH .and. k == 5) cycle
+          if (.not. (d == LEV_LUN .and. k == 4)) then
+             do i = 1, n
+                db(i) = meta_d(d, k, i)
+             end do
+             call PIO_write_darray(hist_file1, vdbl(d,k), sub_dim(d)%io_dbl, db, ierr)
+             if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: writing the 1d metadata')
+          end if
+          do i = 1, n
+             ib(i) = meta_i(d, k, i)
+          end do
+          call PIO_write_darray(hist_file1, vint(d,k), sub_dim(d)%io_int, ib, ierr)
+          if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: writing the 1d metadata')
+       end do
+       deallocate(ib, db)
+    end do
+
+  contains
+
+    subroutine defd(d, k, name, long_name, units)
+      integer, intent(in) :: d, k
+      character(len=*), intent(in) :: name, long_name, units
+      integer :: rc
+      rc = PIO_def_var(hist_file1, pre(d)//name, PIO_double, (/dimid(d)/), vdbl(d,k))
+      if (rc /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var '//pre(d)//name)
+      rc = PIO_put_att(hist_file1, vdbl(d,k), 'long_name', trim(what(d))//' '//long_name)
+      if (len_trim(units) > 0) rc = PIO_put_att(hist_file1, vdbl(d,k), 'units', units)
+    end subroutine defd
+
+    subroutine defi(d, k, name, long_name)
+      integer, intent(in) :: d, k
+      character(len=*), intent(in) :: name, long_name
+      integer :: rc
+      rc = PIO_def_var(hist_file1, pre(d)//name, PIO_int, (/dimid(d)/), vint(d,k))
+      if (rc /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_def_var '//pre(d)//name)
+      rc = PIO_put_att(hist_file1, vint(d,k), 'long_name', long_name)
+    end subroutine defi
+
+    ! Local landunit, column (0 on the landunit dimension) of entry i.
+    subroutine owners(d, i, l, c)
+      integer, intent(in)  :: d, i
+      integer, intent(out) :: l, c
+      c = 0
+      if (d == LEV_LUN) then
+         l = i
+      else
+         c = i
+         if (d == LEV_PCH) c = patch_column(i)
+         l = col_landunit(c)
+      end if
+    end subroutine owners
+
+    real(r8) function meta_d(d, k, i)
+      integer, intent(in) :: d, k, i
+      integer  :: l, c
+      real(r8) :: wl    ! weight on the landunit
+      call owners(d, i, l, c)
+      wl = 1.0_r8
+      if (d >= LEV_COL) wl = col_wtlunit(c)
+      if (d == LEV_PCH) wl = patch_wtcol(i) * wl
+      select case (k)
+      case (1); meta_d = hist_lon(lun_gridcell(l))
+      case (2); meta_d = hist_lat(lun_gridcell(l))
+      case (3); meta_d = wl * lun_wtgcell(l)
+      case (4); meta_d = wl
+      case default; meta_d = patch_wtcol(i)
+      end select
+    end function meta_d
+
+    integer function meta_i(d, k, i)
+      integer, intent(in) :: d, k, i
+      integer :: l, c
+      call owners(d, i, l, c)
+      select case (k)
+      case (1); meta_i = hist_ixy(lun_gridcell(l))
+      case (2); meta_i = hist_jxy(lun_gridcell(l))
+      case (3)
+         if (d == LEV_LUN) meta_i = merge(1, 0, lun_active(i))
+         if (d == LEV_COL) meta_i = merge(1, 0, col_active(i))
+         if (d == LEV_PCH) meta_i = merge(1, 0, pch_active(i))
+      case (4); meta_i = lun_itype(l)
+      case default; meta_i = patch_itype(i)
+      end select
+    end function meta_i
+
+  end subroutine kelm_hist_sub_open_file
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_sub_write_record(kelm_state, logunit)
+    !
+    ! Append record hist_nrec of every h1 field (its time metadata is
+    ! written with h0's). Call before kELMHistoryReset.
+    !
+    type(kELMType), intent(in) :: kelm_state
+    integer       , intent(in) :: logunit
+    integer :: i, n, ierr
+    real(r8), allocatable :: v(:)
+    real(r4), allocatable :: w(:)
+    character(len=*), parameter :: subname = '(kelm_hist_sub_write_record) '
+
+    do i = 1, nfields1
+       n = sub_dim(LEV_COL + field1(i)%is_patch)%n * max(field1(i)%nlev, 1)
+       allocate(v(n), w(n))
+       call kELMHistorySubgridGet(kelm_state, i-1, v, n, ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistorySubgridGet '// &
+            'failed for '//trim(field1(i)%name))
+       w = real(v, r4)
+       call PIO_setframe(hist_file1, field1(i)%vid, int(hist_nrec, PIO_OFFSET_KIND), ierr)
+       call PIO_write_darray(hist_file1, field1(i)%vid, sub_iodesc(field1(i)%idec), w, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray failed for '// &
+            trim(field1(i)%name))
+       deallocate(v, w)
+    end do
+    call PIO_syncfile(hist_file1)
+    if (masterproc) then
+       write(logunit,*) subname,'wrote record ',hist_nrec,' of ',trim(hist_fname1),' (', &
+            nfields1,' fields)'
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine kelm_hist_sub_write_record
 
   !-----------------------------------------------------------------------
   subroutine kelm_hist_write_record(end_year, end_month, end_day, end_tod, logunit)
@@ -762,8 +1272,8 @@ contains
     integer, intent(in) :: end_year, end_month, end_day, end_tod
     integer, intent(in) :: logunit
 
-    integer :: ierr, ifld, ival(1)
-    real(r8) :: start_days, end_days, tb(2,1), tval(1)
+    integer :: ierr, ifld
+    real(r8) :: start_days, end_days
     real(r4), allocatable :: wbuf(:), wbuf2(:)
     character(len=*), parameter :: subname = '(kelm_hist_write_record) '
 
@@ -777,24 +1287,10 @@ contains
        hist_start_override = .false.
     end if
     end_days   = kelm_hist_days_since_epoch(end_year, end_month, end_day, end_tod)
-    tval(1)   = end_days
-    tb(1,1)   = start_days
-    tb(2,1)   = end_days
-    ierr = PIO_put_var(hist_file, hv_time, (/hist_nrec/), tval(1))
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var time failed')
-    ierr = PIO_put_var(hist_file, hv_time_bounds, (/1,hist_nrec/), (/2,1/), tb)
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var time_bounds failed')
-    ival(1) = end_year*10000 + end_month*100 + end_day
-    ierr = PIO_put_var(hist_file, hv_mcdate, (/hist_nrec/), ival(1))
-    ival(1) = end_tod
-    ierr = PIO_put_var(hist_file, hv_mcsec, (/hist_nrec/), ival(1))
-    ! Whole days and seconds since the base date, as ELM's get_curr_time.
-    ival(1) = int(end_days - hist_base_days + 1.0e-9_r8)
-    ierr = PIO_put_var(hist_file, hv_mdcur, (/hist_nrec/), ival(1))
-    ival(1) = nint((end_days - hist_base_days - real(int(end_days - hist_base_days + &
-         1.0e-9_r8), r8)) * 86400.0_r8)
-    ierr = PIO_put_var(hist_file, hv_mscur, (/hist_nrec/), ival(1))
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_put_var date metadata failed')
+    call kelm_hist_put_time(hist_file, hv_time, start_days, end_days, end_year, end_month, &
+         end_day, end_tod)
+    if (nfields1 > 0) call kelm_hist_put_time(hist_file1, hv_time1, start_days, end_days, &
+         end_year, end_month, end_day, end_tod)
 
     allocate(wbuf(n_local))
     do ifld = 1, nfields
@@ -834,6 +1330,7 @@ contains
     integer, intent(in) :: logunit
     if (.not. hist_file_open) return
     call PIO_closefile(hist_file)
+    if (nfields1 > 0) call PIO_closefile(hist_file1)
     hist_file_open = .false.
     if (masterproc) then
        write(logunit,*) '(kelm_hist_close_file) closed ',trim(hist_fname),' with ', &
@@ -896,6 +1393,15 @@ contains
     do k = 1, nlevdim
        call PIO_freedecomp(pio_subsystem, levdim_iodesc(k))
     end do
+    if (nfields1 > 0) then
+       do k = 1, size(sub_iodesc)
+          if (sub_iodesc_built(k)) call PIO_freedecomp(pio_subsystem, sub_iodesc(k))
+       end do
+       do k = 1, 3
+          call PIO_freedecomp(pio_subsystem, sub_dim(k)%io_int)
+          call PIO_freedecomp(pio_subsystem, sub_dim(k)%io_dbl)
+       end do
+    end if
     hist_init_done = .false.
 
   end subroutine kelm_hist_final

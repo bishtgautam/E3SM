@@ -395,6 +395,18 @@ If .true., none of the default history fields is active: only the fields
 listed in kelm_hist_fincl are written. ELM's hist_empty_htapes for tape 1.
 </entry>
 
+<entry id="kelm_hist_fincl2"
+       type="char*1024"
+       category="kelm"
+       group="kelm_inparm" >
+Default: ' ' (no h1 file)
+Comma-separated history fields for the subgrid tape, CASE.kelm.h1.*.nc: ELM's
+tape 2 with hist_dov2xy = .false. Each field is written per patch or per
+column, inactive ones as missing, with ELM's land1d_, cols1d_ and pfts1d_
+metadata. Any field of the master list may be named. The tape shares
+kelm_hist_nhtfrq and kelm_hist_mfilt with h0.
+</entry>
+
 <entry id="kelm_hist_nhtfrq"
        type="integer"
        category="kelm"

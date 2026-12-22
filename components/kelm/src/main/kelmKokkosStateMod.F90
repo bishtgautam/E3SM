@@ -378,13 +378,14 @@ contains
     ! Needs the natural landunit weights pushed first (lake, urban or
     ! glacier init; kelm_hist_init pushes them when none of those did).
     !
-    use kelm_mod, only : kELMHistorySetCropWeights
+    use kelm_mod, only : kELMHistorySetCropWeights, kELMSetCropLandunits
     implicit none
     type(kELMType), intent(in) :: elm
     integer, intent(in) :: logunit
     integer :: kc, k, c, p, g, ncell, nci, npi, ierr
     integer , allocatable :: kc_of_cell(:), cptr(:), cidx(:), pptr(:), pidx(:), ncol(:), npch(:)
-    real(r8), allocatable :: cwt(:), pwt(:)
+    real(r8), allocatable :: cwt(:), pwt(:), cwtl(:)
+    integer , allocatable :: clun(:)
     real(r8) :: w
     character(len=*), parameter :: subname = '(kelm_kokkos_push_crop_hist_weights) '
 
@@ -434,6 +435,20 @@ contains
           pwt (pptr(kc) + npch(kc)) = w
        end if
     end do
+    ! The crop landunits, for the landunit means the library takes itself.
+    allocate(clun(n_crop_col), cwtl(n_crop_col))
+    do k = 1, n_crop_col
+       c = col_of_kcrop(k)
+       cwtl(k) = col_wtlunit(c)
+       clun(k) = 0
+       if (k > 1) then
+          clun(k) = clun(k-1)
+          if (col_landunit(c) /= col_landunit(col_of_kcrop(k-1))) clun(k) = clun(k) + 1
+       end if
+    end do
+    call kELMSetCropLandunits(elm, clun, cwtl, n_crop_col, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMSetCropLandunits failed')
+    deallocate(clun, cwtl)
     call kELMHistorySetCropWeights(elm, cptr, cidx, cwt, nci, pptr, pidx, pwt, npi, &
                                    n_kokkos_col, ierr)
     if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistorySetCropWeights failed')

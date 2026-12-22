@@ -48,7 +48,7 @@ module kelmSubgridMod
 
   use shr_kind_mod    , only : r8 => shr_kind_r8
   use shr_sys_mod     , only : shr_sys_abort, shr_sys_flush
-  use kelmSpmdMod    , only : masterproc, iam, mpicom_lnd
+  use kelmSpmdMod    , only : masterproc, iam, npes, mpicom_lnd
   use kelmCropMod    , only : wt_cft, crop_weights_set
   use kelmSurfdataMod, only : numurbl, natpft, &
                                pct_natveg, pct_crop, pct_lake, pct_wetland, &
@@ -133,6 +133,7 @@ module kelmSubgridMod
 
   public :: kelm_build_subgrid
   public :: kelm_subgrid_clean
+  public :: kelm_subgrid_global_pos
 
 contains
 
@@ -655,5 +656,45 @@ contains
     subgrid_built = .false.
 
   end subroutine kelm_subgrid_clean
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_subgrid_global_pos(n, cell, ncell, ncell_global, pos, nglob)
+    !
+    ! Layout-independent global positions of n local entities (columns,
+    ! patches, ...): ordered by global cell ordinal, then by occurrence within
+    ! the cell. Rank iam's local cell g is global ordinal iam+1+(g-1)*npes,
+    ! kelm_init's round-robin decomposition. Collective.
+    !
+    integer, intent(in)  :: n                  ! this rank's entities
+    integer, intent(in)  :: cell(:)            ! (n) 1-based local cell of each
+    integer, intent(in)  :: ncell, ncell_global
+    integer, intent(out) :: pos(:)             ! (n) 1-based global position
+    integer, intent(out) :: nglob              ! entities on all ranks
+    integer, allocatable :: cnt(:), cntg(:), off(:), occ(:)
+    integer :: e, g, gg, ierr
+    character(len=*), parameter :: subname = '(kelm_subgrid_global_pos) '
+
+    allocate(cnt(ncell_global), cntg(ncell_global), off(ncell_global), occ(max(ncell,1)))
+    cnt = 0
+    do e = 1, n
+       if (cell(e) < 1 .or. cell(e) > ncell) call shr_sys_abort(subname// &
+            'ERROR: entity maps outside this rank''s cells')
+       gg = iam + 1 + (cell(e) - 1) * npes
+       cnt(gg) = cnt(gg) + 1
+    end do
+    call mpi_allreduce(cnt, cntg, ncell_global, MPI_INTEGER, MPI_SUM, mpicom_lnd, ierr)
+    off(1) = 0
+    do gg = 2, ncell_global
+       off(gg) = off(gg-1) + cntg(gg-1)
+    end do
+    pos(:) = 0
+    occ = 0
+    do e = 1, n
+       g  = cell(e)
+       occ(g) = occ(g) + 1
+       pos(e) = off(iam + 1 + (g - 1) * npes) + occ(g)
+    end do
+    nglob = sum(cntg)
+  end subroutine kelm_subgrid_global_pos
 
 end module kelmSubgridMod

@@ -56,6 +56,7 @@ module kelmMod
                                       kELMComputeSurfaceAlbedoLake, &
                                       kELMComputeSurfaceAlbedoUrban, &
                                       kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, kELMAllocateCrop, kELMSetCropStepActive, &
+                                      kELMHistoryRegisterCropFields, &
                                       kELMGetBgcStepErrors
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
@@ -284,6 +285,8 @@ module kelmMod
   ! list (RegisterHistoryField's default_active) -- empty means just the
   ! defaults. See kelmHistMod.
   character(len=1024), public :: kelm_hist_fincl = ' '
+  ! The subgrid tape h1's fields, per patch or column; blank: no h1.
+  character(len=1024), public :: kelm_hist_fincl2 = ' '
   ! Only kelm_hist_fincl's fields, and the output frequency and records per
   ! file (ELM's hist_empty_htapes, hist_nhtfrq, hist_mfilt for tape 1).
   logical           , public :: kelm_hist_empty_htapes = .false.
@@ -371,7 +374,7 @@ contains
                             kelm_stage2_snapshot, fparamfile, kelm_do_albedo, &
                             kelm_stomata_closed, kelm_do_photosynthesis, &
                             kelm_co2_ppmv, fsnowoptics, fsnowaging, finidat, &
-                            kelm_hist_fincl, kelm_nrevsn, kelm_timer_level, &
+                            kelm_hist_fincl, kelm_hist_fincl2, kelm_nrevsn, kelm_timer_level, &
                             kelm_kernel_reports, use_top_solar_rad, use_finetop_rad, &
                             albice, use_modified_infil, run_zero_weight_urban, kelm_hist_off, &
                             use_surfdata_soil_albedo, use_single_pft, &
@@ -407,6 +410,7 @@ contains
     kelm_do_photosynthesis = .true.
     kelm_co2_ppmv        = 284.7_r8
     kelm_hist_fincl      = ' '
+    kelm_hist_fincl2     = ' '
     kelm_hist_empty_htapes = .false.
     kelm_hist_nhtfrq     = 0
     kelm_hist_mfilt      = 1
@@ -462,6 +466,7 @@ contains
     call mpi_bcast (kelm_kernel_reports , 1      , MPI_LOGICAL  , 0, mpicom_lnd, ier)
     call mpi_bcast (fparamfile   , len(fparamfile)   , MPI_CHARACTER, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_hist_fincl, len(kelm_hist_fincl), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_hist_fincl2, len(kelm_hist_fincl2), MPI_CHARACTER, 0, mpicom_lnd, ier)
     ! These four went unbroadcast until 2026-10-04: every rank but 0 ran with
     ! albedo and photosynthesis OFF. Every namelist member needs a line here.
     call mpi_bcast (kelm_do_albedo        , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
@@ -540,6 +545,7 @@ contains
        write(logunit,*) '   fsnowoptics           = ', trim(fsnowoptics)
        write(logunit,*) '   fsnowaging            = ', trim(fsnowaging)
        write(logunit,*) '   kelm_hist_fincl      = ', trim(kelm_hist_fincl)
+       write(logunit,*) '   kelm_hist_fincl2     = ', trim(kelm_hist_fincl2)
        write(logunit,*) '   kelm_hist_empty_htapes = ', kelm_hist_empty_htapes
        write(logunit,*) '   kelm_hist_nhtfrq     = ', kelm_hist_nhtfrq
        write(logunit,*) '   kelm_hist_mfilt      = ', kelm_hist_mfilt
@@ -1037,6 +1043,10 @@ contains
           if (.not. (lake_built .or. urban_built .or. glacier_built)) call push_natural_hist_weights()
           call kelm_kokkos_push_crop_hist_weights(kelm_state, logunit)
        end if
+       if (kelm_use_crop) then   ! every rank: the history file is collective
+          call kELMHistoryRegisterCropFields(kelm_state, ierr_kelm)
+          if (ierr_kelm /= KELM_SUCCESS) call shr_sys_abort(subname//' ERROR: kELMHistoryRegisterCropFields')
+       end if
 
        ! Every kernel runs; there is no namelist switch. The library can
        ! still run a chosen subset -- kelm_kernels_parse takes a list of
@@ -1352,7 +1362,8 @@ contains
                                kelm_hist_start_year, kelm_hist_start_month, &
                                kelm_hist_start_day, n_kokkos_col, num_cells_global, &
                                natural_id_cells_owned, lonc_g, latc_g, areac_g, &
-                               kelm_hist_nhtfrq, kelm_hist_mfilt, kelm_hist_empty_htapes)
+                               kelm_hist_nhtfrq, kelm_hist_mfilt, kelm_hist_empty_htapes, &
+                               kelm_hist_fincl2, nlon_g)
           hist_state_init_done = .true.
        end if
        if (kokkos_state_built .and. any_kernel_active .and. kelm_do_photosynthesis) then
@@ -1383,6 +1394,11 @@ contains
              call shr_sys_abort('(kelm_run) ERROR: a continue run cannot enter or leave AD spinup')
           end if
           call kelm_bgc_spinup_transition(kelm_state, rest_spinup_state, spinup_state, logunit)
+          if (kelm_use_crop .and. n_crop_col > 0) then
+             call kelm_kokkos_select_soil_surface(kelm_state, 1)
+             call kelm_bgc_spinup_transition(kelm_state, rest_spinup_state, spinup_state, logunit)
+             call kelm_kokkos_select_soil_surface(kelm_state, 0)
+          end if
        end if
        rest_read_pending = .false.
     end if
@@ -1394,11 +1410,6 @@ contains
     ! non-FATES branch), and does NOT call it during initialisation for this
     ! configuration -- the initialize2 call is behind use_fates .and.
     ! use_fates_sp. So ELM carries elai = esai = frac_veg_nosno = 0 until the
-          if (kelm_use_crop .and. n_crop_col > 0) then
-             call kelm_kokkos_select_soil_surface(kelm_state, 1)
-             call kelm_bgc_spinup_transition(kelm_state, rest_spinup_state, spinup_state, logunit)
-             call kelm_kokkos_select_soil_surface(kelm_state, 0)
-          end if
     ! first doalb step, which is nstep 2 here, and treats every patch as bare
     ! ground until then. kELM updated phenology unconditionally and so entered
     ! step 0 with a full canopy, routing patches through CanopyFluxes where ELM
@@ -1483,7 +1494,8 @@ contains
                             kelm_hist_start_year, kelm_hist_start_month, &
                             kelm_hist_start_day, n_kokkos_col, num_cells_global, &
                             natural_id_cells_owned, lonc_g, latc_g, areac_g, &
-                            kelm_hist_nhtfrq, kelm_hist_mfilt, kelm_hist_empty_htapes)
+                            kelm_hist_nhtfrq, kelm_hist_mfilt, kelm_hist_empty_htapes, &
+                            kelm_hist_fincl2, nlon_g)
        hist_state_init_done = .true.
     end if
 
