@@ -70,8 +70,8 @@ NOT_ON_RESTART = {
     'bgccol:ns.sminn': 'summary: elm_drv cnpvegsumm/begcnpbal recompute it at the top of every step (BgcStateSummary)',
     # Crop-only records (crop_prog), never on a natural-vegetation restart:
     # ELM keeps its InitCold values. Set to them in kelm_bgc_apply_finidat.
-    'bgcpatch:cnstate.htmx': 'const 0: crop_prog only (CNStateType InitCold)',
-    'bgcpatch:cnstate.peaklai': 'const 0: crop_prog only (CNStateType InitCold)',
+    'bgcpatch:cnstate.htmx': 'const 0: crop_prog only (CNStateType InitCold); crop reads it in kelm_crop_apply_finidat',
+    'bgcpatch:cnstate.peaklai': 'const 0: crop_prog only (CNStateType InitCold); crop reads it in kelm_crop_apply_finidat',
     # use_polygonal_tundra only:
     'bgccol:biophys.altmax_ever': 'const 0: polygonal tundra only (CanopyStateType InitCold)',
     'bgccol:biophys.altmax_ever_indx': 'const 0: polygonal tundra only (CanopyStateType InitCold)',

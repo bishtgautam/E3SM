@@ -53,8 +53,10 @@ module kelmBgcInitMod
   ! CropType's Restart, the crop accumulators (TREFAV, TDM5/10, GDD*,
   ! GDDPLANT, GDDTSOI: their _VALUE), veg_es's t_ref2m_min and 20-year GDD
   ! means, cnstate_vars' crop members, and the crop parts of veg_cs/ns/ps
-  ! and veg_nf/pf, the grain pools among them (CropPatchData, CP-11).
-  integer, parameter :: ncrop = 63
+  ! and veg_nf/pf, the grain pools among them (CropPatchData, CP-11). htmx
+  ! and peaklai are BGC members only crops use: the finidat map sets them to
+  ! 0 on every surface, and this list then reads them on crop.
+  integer, parameter :: ncrop = 73
   character(len=40), parameter :: crop_field(ncrop) = [character(len=40) :: &
        'crop:trefav', 'crop:t_ref2m_min', 'crop:t_ref2m_min_inst', 'crop:t_a5min', &
        'crop:t_a10min', 'crop:gdd0', 'crop:gdd8', 'crop:gdd10', 'crop:gdd020', 'crop:gdd820', &
@@ -69,7 +71,11 @@ module kelmBgcInitMod
        'crop:huigrain', 'crop:cumvd', 'crop:hdidx', 'crop:cs.base.cropseed_deficit', &
        'crop:ns.base.cropseed_deficit', 'crop:ps.base.cropseed_deficit', 'crop:nf.fert_counter', &
        'crop:nf.synthfert', 'crop:nf.manure', 'crop:pf.fert_p', &
-       'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain' ]
+       'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain', &
+       'crop:cs.base.grain_storage', 'crop:ns.base.grain_storage', &
+       'crop:ps.base.grain_storage', 'crop:aleaf', 'crop:aleafi', 'crop:astem', &
+       'crop:astemi', 'crop:grain_flag', 'bgcpatch:cnstate.htmx', &
+       'bgcpatch:cnstate.peaklai' ]
   character(len=24), parameter :: crop_var(ncrop) = [character(len=24) :: &
        'TREFAV_VALUE', 'T_REF2M_MIN', 'T_REF2M_MIN_INST', 'TDM5_VALUE', &
        'TDM10_VALUE', 'GDD0_VALUE', 'GDD8_VALUE', 'GDD10_VALUE', 'gdd020', 'gdd820', &
@@ -84,7 +90,11 @@ module kelmBgcInitMod
        'huigrain', 'cumvd', 'hdidx', 'cropseedc_deficit', &
        'cropseedn_deficit', 'cropseedp_deficit', 'fert_counter', &
        'synthfert', 'manure', 'fert_p', &
-       'grainc', 'grainn', 'grainp' ]
+       'grainc', 'grainn', 'grainp', &
+       'grainc_storage', 'grainn_storage', &
+       'grainp_storage', 'aleaf', 'aleafi', 'astem', &
+       'astemi', 'grain_flag', 'htmx', &
+       'peaklai' ]
 
   ! The converged photosynthesis per canopy half (PhotosynthesisCNData, not
   ! in the registry): written into the step dump for validation.
@@ -824,8 +834,9 @@ contains
     real(r8), allocatable :: buf(:)
     character(len=128) :: got
     character(len=*), parameter :: subname = '(kelm_crop_cold_start) '
-    character(len=24), parameter :: zero_field(3) = [character(len=24) :: &
-         'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain' ]
+    character(len=26), parameter :: zero_field(6) = [character(len=26) :: &
+         'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain', &
+         'crop:cs.base.grain_storage', 'crop:ns.base.grain_storage', 'crop:ps.base.grain_storage' ]
 
     do m = 1, size(zero_field)
        call kELMRestartFieldFind(elm, trim(zero_field(m)), ifld, ierr)
