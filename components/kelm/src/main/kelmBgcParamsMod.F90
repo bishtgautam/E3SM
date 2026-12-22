@@ -595,6 +595,10 @@ contains
     call flag([pftset%nscereal, pftset%nscerealirrig], 'pft%crop_scereal')
     call flag([pftset%nsoybean, pftset%nsoybeanirrig], 'pft%crop_soybean')
     call flag([pftset%nsoybean], 'pft%crop_nsoybean')
+    ! Perennial crops.
+    call putn(elm, 'pft%senestemp', croppar%senestemp(0:npft-1))
+    call putn(elm, 'pft%min_days_senes', croppar%min_days_senes(0:npft-1))
+    call flag([pftset%nsugarcane, pftset%nsugarcaneirrig], 'pft%crop_sugarcane')
 
   contains
 

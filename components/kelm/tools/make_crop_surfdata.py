@@ -2,15 +2,16 @@
 """Make a crop variant of a single-cell surface dataset (crop plan, C9a).
 
 Rewrites PCT_CFT (percent of the crop landunit) of a 1-cell surfdata file
-whose cell is all crop, and leaves every other variable alone, fertilizer
-included. Built by CDL round trip (ncdump/ncgen; no NCO or netCDF4 needed),
+whose cell is all crop, and optionally NFERT and PFERT of given types (the
+smallville file holds 0 for the perennial crops). Every other variable is
+left alone. Built by CDL round trip (ncdump/ncgen; no NCO or netCDF4 needed),
 as make_glacier_surfdata.py.
 
 Usage:
-    make_crop_surfdata.py <input surfdata> <output surfdata> PFT:PCT ...
-PFT is ELM's 0-based type index (15..50; 43-46 are miscanthus and
-switchgrass, rainfed then irrigated). The PCTs must add up to 100; types not
-listed get 0.
+    make_crop_surfdata.py <input surfdata> <output surfdata> PFT:PCT[:NFERT:PFERT] ...
+PFT is ELM's 0-based type index (15..50; 41-46 are sugarcane, miscanthus
+and switchgrass, each rainfed then irrigated). The PCTs must add up to 100; types not
+listed get 0. NFERT and PFERT are gN/m2 and gP/m2 a year.
 """
 import os
 import re
@@ -33,12 +34,17 @@ def main():
     src, dst = sys.argv[1:3]
     if os.path.exists(dst):
         sys.exit('ERROR: %s exists' % dst)
-    want = {}
+    want, fert = {}, {}
     for a in sys.argv[3:]:
-        pft, pct = a.split(':')
+        f = a.split(':')
+        if len(f) not in (2, 4):
+            sys.exit('ERROR: %s is not PFT:PCT or PFT:PCT:NFERT:PFERT' % a)
+        pft, pct = f[:2]
         if int(pft) in want:
             sys.exit('ERROR: type %s given twice' % pft)
         want[int(pft)] = float(pct)
+        if len(f) == 4:
+            fert[int(pft)] = {'NFERT': float(f[2]), 'PFERT': float(f[3])}
     if abs(sum(want.values()) - 100.0) > 1e-10 or min(want.values()) < 0.0:
         sys.exit('ERROR: the percentages must be >= 0 and add up to 100')
 
@@ -54,7 +60,13 @@ def main():
     new = ', '.join('%.17g' % want.get(FIRST_CFT + i, 0.0) for i in range(ncft))
     body, n = re.subn(r'(\n PCT_CFT =\s*)[^;]*;', lambda m: m.group(1) + new + ' ;', body)
     assert n == 1
-    note = '\t\t:kelm_crop_variant = "from %s: PCT_CFT %s (components/kelm/tools/make_crop_surfdata.py)" ;\n' % (
+    for name in ('NFERT', 'PFERT') if fert else ():
+        v = values(body, name)
+        for p, x in fert.items():
+            v[p - FIRST_CFT] = '%.9g' % x[name]
+        body, n = re.subn(r'(\n %s =\s*)[^;]*;' % name, lambda m: m.group(1) + ', '.join(v) + ' ;', body)
+        assert n == 1
+    note = '\t\t:kelm_crop_variant = "from %s: PFT:PCT[:NFERT:PFERT] %s (components/kelm/tools/make_crop_surfdata.py)" ;\n' % (
         os.path.basename(src), ' '.join(sys.argv[3:]))
     kind = subprocess.run(['ncdump', '-k', src], check=True, capture_output=True, text=True).stdout.strip()
     subprocess.run(['ncgen', '-k', kind, '-o', dst], check=True, input=head + '\n' + note + body, text=True)
