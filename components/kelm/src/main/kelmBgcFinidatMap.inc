@@ -220,12 +220,9 @@ map_field(212) = 'bgccol:biophys.altmax_lastyear_indx'; map_var(212) = 'altmax_l
 map_field(213) = 'bgccol:biophys.prec10d'; map_var(213) = 'PREC10D_VALUE'; map_pool(213) = 0
 map_field(214) = 'bgccol:biophys.prec60d'; map_var(214) = 'PREC60D_VALUE'; map_pool(214) = 0
 ! Not on an ELM restart of this configuration: ELM keeps its InitCold value.
-nconst = 7
+nconst = 4
 allocate(const_field(nconst), const_value(nconst))
 const_field(1) = 'bgccol:biophys.altmax_ever'; const_value(1) = 0.0_r8
 const_field(2) = 'bgccol:biophys.altmax_ever_indx'; const_value(2) = 0.0_r8
 const_field(3) = 'bgcpatch:cnstate.htmx'; const_value(3) = 0.0_r8
 const_field(4) = 'bgcpatch:cnstate.peaklai'; const_value(4) = 0.0_r8
-const_field(5) = 'bgcpatch:cs.base.grain'; const_value(5) = 1e+36_r8
-const_field(6) = 'bgcpatch:ns.base.grain'; const_value(6) = 1e+36_r8
-const_field(7) = 'bgcpatch:ps.base.grain'; const_value(7) = 1e+36_r8

@@ -53,8 +53,7 @@ module kelmBgcInitMod
   ! CropType's Restart, the crop accumulators (TREFAV, TDM5/10, GDD*,
   ! GDDPLANT, GDDTSOI: their _VALUE), veg_es's t_ref2m_min and 20-year GDD
   ! means, cnstate_vars' crop members, and the crop parts of veg_cs/ns/ps
-  ! and veg_nf/pf. The grain pools are bgcpatch members (R6a), read on the
-  ! crop surface (selected) only; natural patches keep ELM's spval.
+  ! and veg_nf/pf, the grain pools among them (CropPatchData, CP-11).
   integer, parameter :: ncrop = 63
   character(len=40), parameter :: crop_field(ncrop) = [character(len=40) :: &
        'crop:trefav', 'crop:t_ref2m_min', 'crop:t_ref2m_min_inst', 'crop:t_a5min', &
@@ -70,7 +69,7 @@ module kelmBgcInitMod
        'crop:huigrain', 'crop:cumvd', 'crop:hdidx', 'crop:cs.base.cropseed_deficit', &
        'crop:ns.base.cropseed_deficit', 'crop:ps.base.cropseed_deficit', 'crop:nf.fert_counter', &
        'crop:nf.synthfert', 'crop:nf.manure', 'crop:pf.fert_p', &
-       'bgcpatch:cs.base.grain', 'bgcpatch:ns.base.grain', 'bgcpatch:ps.base.grain' ]
+       'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain' ]
   character(len=24), parameter :: crop_var(ncrop) = [character(len=24) :: &
        'TREFAV_VALUE', 'T_REF2M_MIN', 'T_REF2M_MIN_INST', 'TDM5_VALUE', &
        'TDM10_VALUE', 'GDD0_VALUE', 'GDD8_VALUE', 'GDD10_VALUE', 'gdd020', 'gdd820', &
@@ -763,8 +762,7 @@ contains
     ! (accumulMod, crop_prog), veg_es t_ref2m_min/gdd*20, cnstate_vars'
     ! crop members, and the crop records of veg_cs/ns/ps and veg_nf/pf
     ! (crop plan C7): every crop_field from its ELM restart variable. Call
-    ! with the crop surface selected, after kelm_bgc_apply_finidat (whose
-    ! constant spval grain this replaces with the file's).
+    ! with the crop surface selected, after kelm_bgc_apply_finidat.
     !
     type(kELMType)  , intent(in) :: elm
     character(len=*), intent(in) :: fname
@@ -815,10 +813,10 @@ contains
   subroutine kelm_crop_cold_start(elm, logunit)
     !
     ! ELM: veg_cs/ns/ps_init cold start under crop_prog -- the grain pools
-    ! start at 0 on crop patches (kelm_bgc_cold_start leaves natural's
-    ! spval). Every other crop field starts at its allocation value, which
-    ! is ELM's InitAllocate/InitCold value (CropPatchData). Call with the
-    ! crop surface selected, after kelm_bgc_cold_start.
+    ! start at 0 on crop patches. Every other crop field starts at its
+    ! allocation value, which is ELM's InitAllocate/InitCold value
+    ! (CropPatchData). Call with the crop surface selected, after
+    ! kelm_bgc_cold_start.
     !
     type(kELMType), intent(in) :: elm
     integer       , intent(in) :: logunit
@@ -827,7 +825,7 @@ contains
     character(len=128) :: got
     character(len=*), parameter :: subname = '(kelm_crop_cold_start) '
     character(len=24), parameter :: zero_field(3) = [character(len=24) :: &
-         'bgcpatch:cs.base.grain', 'bgcpatch:ns.base.grain', 'bgcpatch:ps.base.grain' ]
+         'crop:cs.base.grain', 'crop:ns.base.grain', 'crop:ps.base.grain' ]
 
     do m = 1, size(zero_field)
        call kELMRestartFieldFind(elm, trim(zero_field(m)), ifld, ierr)
