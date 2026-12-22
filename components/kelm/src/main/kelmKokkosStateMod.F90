@@ -1582,8 +1582,8 @@ contains
   subroutine kelm_kokkos_push_crop_phenology(elm, logunit)
     !
     ! The crop surface's phenology inputs (crop plan C7), with the crop
-    ! surface selected: ELM's pcropp filter (an active patch of a prognostic,
-    ! non-perennial crop type) and the season's fertilizer, fert_cft and
+    ! surface selected: ELM's pcropp and ppercropp filters (an active patch of
+    ! a prognostic annual / perennial crop type) and the season's fertilizer, fert_cft and
     ! fert_p_cft of the patch's cell and type (ELM: CropType's
     ! fertnitro_patch / fertphosp_patch, set at init).
     !
@@ -1593,7 +1593,7 @@ contains
     implicit none
     type(kELMType), intent(in) :: elm
     integer       , intent(in) :: logunit
-    integer , allocatable :: act(:), pcrop(:)
+    integer , allocatable :: act(:), pcrop(:), ppercrop(:)
     real(r8), allocatable :: fn(:), fp(:)
     integer :: kp, it, g, ierr
     character(len=*), parameter :: subname = '(kelm_kokkos_push_crop_phenology) '
@@ -1602,24 +1602,26 @@ contains
     if (.not. pftset_read) call shr_sys_abort(subname//'ERROR: PFT set not read')
     if (.not. crop_weights_set) call shr_sys_abort(subname//'ERROR: crop weights not set')
     if (n_kokkos_patch <= 0) return
-    allocate(act(n_kokkos_patch), pcrop(n_kokkos_patch), fn(n_kokkos_patch), fp(n_kokkos_patch))
+    allocate(act(n_kokkos_patch), pcrop(n_kokkos_patch), ppercrop(n_kokkos_patch), &
+         fn(n_kokkos_patch), fp(n_kokkos_patch))
     call phen_active_mask(act)
     do kp = 1, n_kokkos_patch
        it = patch_itype(patch_of_kpatch(kp))
        g  = cell_of_kpatch(kp)
-       pcrop(kp) = 0
+       pcrop(kp) = 0; ppercrop(kp) = 0
        if (act(kp) == 1 .and. pftset%iscft(it) .and. pftset%percrop(it) < 1._r8) pcrop(kp) = 1
+       if (act(kp) == 1 .and. pftset%iscft(it) .and. pftset%percrop(it) >= 1._r8) ppercrop(kp) = 1
        fn(kp) = 0._r8; fp(kp) = 0._r8
        if (it >= pftset%cft_lb .and. it <= pftset%cft_ub) then
           fn(kp) = fert_cft(g, it)
           fp(kp) = fert_p_cft(g, it)
        end if
     end do
-    call kELMSetCropPhenologyInputs(elm, pcrop, fn, fp, n_kokkos_patch, ierr)
+    call kELMSetCropPhenologyInputs(elm, pcrop, ppercrop, fn, fp, n_kokkos_patch, ierr)
     if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetCropPhenologyInputs')
-    if (masterproc) write(logunit,*) subname, count(pcrop == 1), ' of ', n_kokkos_patch, &
-         ' crop patches in pcropp'
-    deallocate(act, pcrop, fn, fp)
+    if (masterproc) write(logunit,*) subname, count(pcrop == 1), ' in pcropp and ', &
+         count(ppercrop == 1), ' in ppercropp of ', n_kokkos_patch, ' crop patches'
+    deallocate(act, pcrop, ppercrop, fn, fp)
   end subroutine kelm_kokkos_push_crop_phenology
 
 

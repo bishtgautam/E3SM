@@ -51,12 +51,12 @@ module kelmBgcInitMod
 
   ! The crop state ELM restarts (crop plan C7), paired with the registry:
   ! CropType's Restart, the crop accumulators (TREFAV, TDM5/10, GDD*,
-  ! GDDPLANT, GDDTSOI: their _VALUE), veg_es's t_ref2m_min and 20-year GDD
+  ! GDDPLANT, GDDTSOI: their _VALUE), veg_es's t_ref2m_min/max and 20-year GDD
   ! means, cnstate_vars' crop members, and the crop parts of veg_cs/ns/ps
   ! and veg_nf/pf, the grain pools among them (CropPatchData, CP-11). htmx
   ! and peaklai are BGC members only crops use: the finidat map sets them to
   ! 0 on every surface, and this list then reads them on crop.
-  integer, parameter :: ncrop = 73
+  integer, parameter :: ncrop = 74
   character(len=40), parameter :: crop_field(ncrop) = [character(len=40) :: &
        'crop:trefav', 'crop:t_ref2m_min', 'crop:t_ref2m_min_inst', 'crop:t_a5min', &
        'crop:t_a10min', 'crop:gdd0', 'crop:gdd8', 'crop:gdd10', 'crop:gdd020', 'crop:gdd820', &
@@ -75,7 +75,7 @@ module kelmBgcInitMod
        'crop:cs.base.grain_storage', 'crop:ns.base.grain_storage', &
        'crop:ps.base.grain_storage', 'crop:aleaf', 'crop:aleafi', 'crop:astem', &
        'crop:astemi', 'crop:grain_flag', 'bgcpatch:cnstate.htmx', &
-       'bgcpatch:cnstate.peaklai' ]
+       'bgcpatch:cnstate.peaklai', 'crop:t_ref2m_max_inst' ]
   character(len=24), parameter :: crop_var(ncrop) = [character(len=24) :: &
        'TREFAV_VALUE', 'T_REF2M_MIN', 'T_REF2M_MIN_INST', 'TDM5_VALUE', &
        'TDM10_VALUE', 'GDD0_VALUE', 'GDD8_VALUE', 'GDD10_VALUE', 'gdd020', 'gdd820', &
@@ -94,7 +94,7 @@ module kelmBgcInitMod
        'grainc_storage', 'grainn_storage', &
        'grainp_storage', 'aleaf', 'aleafi', 'astem', &
        'astemi', 'grain_flag', 'htmx', &
-       'peaklai' ]
+       'peaklai', 'T_REF2M_MAX_INST' ]
 
   ! The converged photosynthesis per canopy half (PhotosynthesisCNData, not
   ! in the registry): written into the step dump for validation.
