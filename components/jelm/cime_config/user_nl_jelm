@@ -3,6 +3,6 @@
 ! namelist_var = new_namelist_value
 !
 ! hist_nsteps = steps between history records; 0 writes none
-! fsurdat     = surface data; cells may only have natural vegetation
+! fsurdat     = surface data; cells may not have crops or wetland
 ! jelm_path   = folder with the jelm Python package, to run another version of jELM
 !----------------------------------------------------------------------------------
