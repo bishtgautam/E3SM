@@ -571,6 +571,21 @@ contains
     call putn(elm, 'pft%presharv', croppar%presharv(0:npft-1))
     call putn(elm, 'pft%fyield', croppar%fyield(0:npft-1))
     call putn(elm, 'pft%convfact', croppar%convfact(0:npft-1))
+    ! Crop allocation (crop plan C8).
+    call putn(elm, 'pft%arooti', croppar%arooti(0:npft-1))
+    call putn(elm, 'pft%arootf', croppar%arootf(0:npft-1))
+    call putn(elm, 'pft%aleaff', croppar%aleaff(0:npft-1))
+    call putn(elm, 'pft%astemf', croppar%astemf(0:npft-1))
+    call putn(elm, 'pft%fleafi', croppar%fleafi(0:npft-1))
+    call putn(elm, 'pft%bfact', croppar%bfact(0:npft-1))
+    call putn(elm, 'pft%declfact', croppar%declfact(0:npft-1))
+    call putn(elm, 'pft%allconsl', croppar%allconsl(0:npft-1))
+    call putn(elm, 'pft%allconss', croppar%allconss(0:npft-1))
+    call putn(elm, 'pft%fleafcn', croppar%fleafcn(0:npft-1))
+    call putn(elm, 'pft%ffrootcn', croppar%ffrootcn(0:npft-1))
+    call putn(elm, 'pft%fstemcn', croppar%fstemcn(0:npft-1))
+    call putn(elm, 'pft%graincn', croppar%graincn(0:npft-1))
+    call putn(elm, 'pft%graincp', croppar%graincp(0:npft-1))
     call plantjday(croppar%mnNHplantdate, 'pft%minplantjday_nh')
     call plantjday(croppar%mxNHplantdate, 'pft%maxplantjday_nh')
     call plantjday(croppar%mnSHplantdate, 'pft%minplantjday_sh')
@@ -579,6 +594,7 @@ contains
     call flag([pftset%ncorn, pftset%ncornirrig], 'pft%crop_corn')
     call flag([pftset%nscereal, pftset%nscerealirrig], 'pft%crop_scereal')
     call flag([pftset%nsoybean, pftset%nsoybeanirrig], 'pft%crop_soybean')
+    call flag([pftset%nsoybean], 'pft%crop_nsoybean')
 
   contains
 
