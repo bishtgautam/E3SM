@@ -24,7 +24,8 @@ def buildnml(case, caseroot, compname):
            "COMP_INTERFACE is {}, but jELM only has an MCT layer. "
            "Use create_newcase --driver mct".format(interface))
     expect(case.get_value("NINST_LND") == 1, "jELM supports a single instance")
-    expect(case.get_value("RUN_TYPE") != "hybrid", "jELM cannot start from an ELM restart")
+    expect(case.get_value("RUN_TYPE") != "hybrid", "jELM cannot start from an ELM restart; "
+           "to start from one of jELM, set finidat in user_nl_jelm and RUN_TYPE=startup")
     expect(case.get_value("LND_NCPL") == case.get_value("ATM_NCPL"),
            "jELM needs LND_NCPL equal to ATM_NCPL")
 
@@ -52,6 +53,8 @@ def buildnml(case, caseroot, compname):
     expect(not (nmlgen.get_value("use_finetop_rad") == ".true."
                 and nmlgen.get_value("use_top_solar_rad") == ".true."),
            "use_finetop_rad and use_top_solar_rad cannot both be true")
+    expect(use_bgc or not nmlgen.get_value("finidat").strip("'\" "),
+           "finidat works only with carbon and nutrient cycles yet")
     # The running model needs the full path of the interpreter to find its packages.
     python = case.get_value("JELM_PYTHON")
     nmlgen.add_default("jelm_python", value=shutil.which(python) or python)

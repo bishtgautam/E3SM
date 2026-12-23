@@ -122,6 +122,19 @@
     </values>
   </entry>
 
+  <entry id="finidat">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Restart file of jELM (*.jelm.r.*.nc) from which a new run starts; blank for a cold
+      start. Only with use_bgc. If the file is from accelerated spinup and spinup_state is 0,
+      the soil and wood pools are scaled up as in ELM. The accelerated run must have
+      reached year 40.</desc>
+    <values>
+      <value></value>
+    </values>
+  </entry>
+
   <entry id="fsoilordercon" skip_default_entry="true">
     <type>char</type>
     <category>jelm</category>

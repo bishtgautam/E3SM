@@ -78,9 +78,9 @@ contains
          call shr_sys_abort('jELM: needs the NO_LEAP calendar, not '//trim(calendar))
 
     call t_startf('jelm_init')
-    call jelm_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, &
-         seq_flds_x2l_fields, seq_flds_l2x_fields)
     continues = trim(start_type) /= 'startup'
+    call jelm_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, continues, &
+         seq_flds_x2l_fields, seq_flds_l2x_fields)
     if (continues) then
        call jelm_read_restart(last)
        nstep = last + 1

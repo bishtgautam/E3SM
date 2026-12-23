@@ -45,16 +45,18 @@ module jelmMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine jelm_init(inst_name, case, dtime, start_ymd, x2l_names, l2x_names)
+  subroutine jelm_init(inst_name, case, dtime, start_ymd, continues, x2l_names, l2x_names)
     !
-    ! Read the namelist and domain, share out the land cells, and start the model cold.
+    ! Read the namelist and domain, share out the land cells, and start the model, cold or
+    ! from finidat. If this run continues, its restart file is read later.
     !
     character(len=*), intent(in) :: inst_name, case
     integer         , intent(in) :: dtime, start_ymd
+    logical         , intent(in) :: continues
     character(len=*), intent(in) :: x2l_names, l2x_names
 
     character(len=CL)  :: fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging
-    character(len=CL)  :: jelm_python, jelm_path, fsoilordercon
+    character(len=CL)  :: jelm_python, jelm_path, fsoilordercon, finidat
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
     logical            :: use_finetop_rad, use_top_solar_rad
@@ -62,12 +64,13 @@ contains
     integer :: unit, ierr, mine, spinup_state
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, use_finetop_rad, use_top_solar_rad, &
-         use_bgc, fsoilordercon, spinup_state, jelm_python, jelm_path
+         use_bgc, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
 
     case_name = case
     use_finetop_rad = .false.
     use_top_solar_rad = .false.
     fsoilordercon = ' '
+    finidat = ' '
     spinup_state = 0
 
     ! Every rank reads the small file itself.
@@ -76,6 +79,8 @@ contains
     read(unit, nml=jelm_inparm, iostat=ierr)
     if (ierr /= 0) call shr_sys_abort('jELM: cannot read jelm_inparm in lnd_in')
     close(unit)
+
+    if (continues) finidat = ' '  ! the state comes from the restart file of this run
 
     if (use_finetop_rad .and. use_top_solar_rad) call shr_sys_abort( &
          'jELM: use_finetop_rad and use_top_solar_rad cannot both be true')
@@ -92,6 +97,7 @@ contains
        write(iulog,*) 'jELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
        write(iulog,*) 'jELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
        write(iulog,*) 'jELM: BGC, spinup    = ', use_bgc, spinup_state
+       if (finidat /= ' ') write(iulog,*) 'jELM: starts from  = ', trim(finidat)
        call shr_sys_flush(iulog)
     end if
 
@@ -120,7 +126,8 @@ contains
          'use_bgc='//trim(numbers(8))//new_line('a')// &
          'fsoilordercon='//trim(fsoilordercon)//new_line('a')// &
          'spinup_state='//trim(numbers(9))//new_line('a')// &
-         'hist_monthly='//trim(numbers(10))
+         'hist_monthly='//trim(numbers(10))//new_line('a')// &
+         'finidat='//trim(finidat)
 
     call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
          'start')
