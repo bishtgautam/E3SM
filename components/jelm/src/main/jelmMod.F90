@@ -263,23 +263,40 @@ contains
   !-----------------------------------------------------------------------
   subroutine decompose()
     !
-    ! Give each rank a block of the land cells (mask = 1).
+    ! Deal out the land cells (mask = 1) one by one, so that each rank gets cells from
+    ! everywhere: the time a cell takes depends on its climate and kinds of land.
     !
-    integer :: n, i, first
-    integer, allocatable :: land(:)
+    ! On CPUs, jELM's Python computes a cell in the lane mod(index in the grid, from 0; LANES)
+    ! of a block. The cells of one lane are dealt out before those of the next one, so that a
+    ! rank has equally many in all lanes and its blocks are full. Results don't depend on it.
+    !
+    integer, parameter :: LANES = 8   ! as in jelm/numerics.py
+    integer :: n, i, first, lane, dealt
+    integer, allocatable :: land(:), owner(:)
 
     land = pack([(i, i = 1, ni*nj)], mask_g > 0.5_r8)
     ncell_all = size(land)
     if (npes > ncell_all) call shr_sys_abort('jELM: more ranks than land cells')
+
+    allocate(owner(ncell_all))
+    dealt = 0
+    do lane = 0, LANES-1
+       do i = 1, ncell_all
+          if (mod(land(i)-1, LANES) /= lane) cycle
+          owner(i) = mod(dealt, npes)
+          dealt = dealt + 1
+       end do
+    end do
+    cells = pack(land, owner == iam)
+    ncell = size(cells)
+
     allocate(counts(npes), starts(npes))
     first = 0
     do n = 1, npes
-       counts(n) = ncell_all/npes + merge(1, 0, n <= mod(ncell_all, npes))
+       counts(n) = count(owner == n-1)
        starts(n) = first
        first = first + counts(n)
     end do
-    ncell = counts(iam+1)
-    cells = land(starts(iam+1)+1 : starts(iam+1)+ncell)
 
   end subroutine decompose
 
