@@ -38,6 +38,8 @@ module jelmMod
   integer, allocatable :: counts(:), starts(:)
   integer :: npatch, nrestart, nhistory  ! patches by cell, and values by cell
   integer :: hist_nsteps = 1
+  logical :: hist_monthly = .false.
+  logical , public :: use_bgc = .false.  ! carbon and nutrient cycles
   character(len=CL) :: case_name
 
 contains
@@ -52,18 +54,21 @@ contains
     character(len=*), intent(in) :: x2l_names, l2x_names
 
     character(len=CL)  :: fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging
-    character(len=CL)  :: jelm_python, jelm_path
+    character(len=CL)  :: jelm_python, jelm_path, fsoilordercon
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
     logical            :: use_finetop_rad, use_top_solar_rad
-    character(len=64)  :: numbers(7)
-    integer :: unit, ierr, mine
+    character(len=64)  :: numbers(10)
+    integer :: unit, ierr, mine, spinup_state
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, use_finetop_rad, use_top_solar_rad, jelm_python, jelm_path
+         co2_ppmv, hist_nsteps, hist_monthly, use_finetop_rad, use_top_solar_rad, &
+         use_bgc, fsoilordercon, spinup_state, jelm_python, jelm_path
 
     case_name = case
     use_finetop_rad = .false.
     use_top_solar_rad = .false.
+    fsoilordercon = ' '
+    spinup_state = 0
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
@@ -74,6 +79,8 @@ contains
 
     if (use_finetop_rad .and. use_top_solar_rad) call shr_sys_abort( &
          'jELM: use_finetop_rad and use_top_solar_rad cannot both be true')
+    if (use_bgc .and. use_finetop_rad) call shr_sys_abort( &
+         'jELM: use_bgc does not work with use_finetop_rad yet')
 
     call read_domain(inst_name, fatmlndfrc)
     call decompose()
@@ -84,6 +91,7 @@ contains
        write(iulog,*) 'jELM: surface data = ', trim(fsurdat)
        write(iulog,*) 'jELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
        write(iulog,*) 'jELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
+       write(iulog,*) 'jELM: BGC, spinup    = ', use_bgc, spinup_state
        call shr_sys_flush(iulog)
     end if
 
@@ -94,6 +102,9 @@ contains
     write(numbers(5),'(i0)') hist_nsteps
     write(numbers(6),'(i0)') merge(1, 0, use_finetop_rad)
     write(numbers(7),'(i0)') merge(1, 0, use_top_solar_rad)
+    write(numbers(8),'(i0)') merge(1, 0, use_bgc)
+    write(numbers(9),'(i0)') spinup_state
+    write(numbers(10),'(i0)') merge(1, 0, hist_monthly)
     options = 'case_name='//trim(case)//new_line('a')// &
          'fsurdat='//trim(fsurdat)//new_line('a')// &
          'paramfile='//trim(paramfile)//new_line('a')// &
@@ -105,7 +116,11 @@ contains
          'start_ymd='//trim(numbers(4))//new_line('a')// &
          'hist_nsteps='//trim(numbers(5))//new_line('a')// &
          'use_finetop_rad='//trim(numbers(6))//new_line('a')// &
-         'use_top_solar_rad='//trim(numbers(7))
+         'use_top_solar_rad='//trim(numbers(7))//new_line('a')// &
+         'use_bgc='//trim(numbers(8))//new_line('a')// &
+         'fsoilordercon='//trim(fsoilordercon)//new_line('a')// &
+         'spinup_state='//trim(numbers(9))//new_line('a')// &
+         'hist_monthly='//trim(numbers(10))
 
     call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
          'start')
@@ -117,7 +132,7 @@ contains
   end subroutine jelm_init
 
   !-----------------------------------------------------------------------
-  subroutine jelm_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit)
+  subroutine jelm_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit, supply)
     !
     ! One step, which ends at the given date, seconds and day of the year.
     !
@@ -126,18 +141,24 @@ contains
     integer , intent(in)    :: nstep, ymd, tod, day
     real(r8), intent(in)    :: next_sw_calday
     real(r8), intent(in)    :: orbit(4)
+    real(r8), intent(in)    :: supply(:,:)  ! from jelmBgcStreamsMod; empty without use_bgc
 
     real(r8), allocatable :: all_cells(:,:)
+    logical :: write_history
 
     call check(jelm_py_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
-         next_sw_calday, orbit), 'step')
+         next_sw_calday, orbit, supply, size(supply)), 'step')
 
-    if (hist_nsteps > 0) then
-       if (mod(nstep, hist_nsteps) == 0) then
-          call gather('history', nhistory, all_cells)
-          if (masterproc) call check(jelm_py_add_history(all_cells, size(all_cells), nstep, &
-               ymd, tod, day), 'add_history')
-       end if
+    if (hist_monthly) then
+       write_history = nstep > 0 .and. mod(ymd, 100) == 1 .and. tod == 0
+    else
+       write_history = .false.
+       if (hist_nsteps > 0) write_history = mod(nstep, hist_nsteps) == 0
+    end if
+    if (write_history) then
+       call gather('history', nhistory, all_cells)
+       if (masterproc) call check(jelm_py_add_history(all_cells, size(all_cells), nstep, &
+            ymd, tod, day), 'add_history')
     end if
 
   end subroutine jelm_run

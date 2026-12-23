@@ -19,6 +19,8 @@
     <desc>ELM surface data on the land grid.</desc>
     <values>
       <value lnd_grid="1x1_brazil">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610.nc</value>
+      <value lnd_grid="1x1_brazil" bgc="on">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610_cnp.nc</value>
+      <value lnd_grid="0.9x1.25">lnd/clm2/surfdata_map/surfdata_0.9x1.25_simyr1850_c180306.nc</value>
       <value lnd_grid="1.9x2.5">lnd/clm2/surfdata_map/surfdata_1.9x2.5_simyr1850_c180306.nc</value>
     </values>
   </entry>
@@ -29,7 +31,10 @@
     <group>jelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>ELM plant and soil parameters.</desc>
-    <values><value>lnd/clm2/paramdata/clm_params_c180301.nc</value></values>
+    <values>
+      <value>lnd/clm2/paramdata/clm_params_c180301.nc</value>
+      <value bgc="on">lnd/clm2/paramdata/clm_params_c211124.nc</value>
+    </values>
   </entry>
 
   <entry id="fsnowoptics">
@@ -66,6 +71,17 @@
     <values><value>1</value></values>
   </entry>
 
+  <entry id="hist_monthly">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>History of monthly means, one file per month, in place of records every hist_nsteps.</desc>
+    <values>
+      <value>.false.</value>
+      <value bgc="on">.true.</value>
+    </values>
+  </entry>
+
   <entry id="use_finetop_rad">
     <type>logical</type>
     <category>jelm</category>
@@ -82,6 +98,277 @@
     <desc>Light among mountains within a grid cell (TOP), as in ELM. The surface data must
       have the terrain fields. Not together with use_finetop_rad.</desc>
     <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="use_bgc">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Carbon, nitrogen and phosphorus cycles and methane, as in ELM's CNPRDCTCBC compsets.
+      Set by the compset. Not together with use_finetop_rad.</desc>
+    <values>
+      <value>.false.</value>
+      <value bgc="on">.true.</value>
+    </values>
+  </entry>
+
+  <entry id="spinup_state">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>1 for accelerated spinup of the carbon and nutrient cycles, else 0.</desc>
+    <values>
+      <value>0</value>
+    </values>
+  </entry>
+
+  <entry id="fsoilordercon" skip_default_entry="true">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Phosphorus parameters by soil order, for use_bgc.</desc>
+    <values>
+      <value>lnd/clm2/paramdata/CNP_parameters_c180529.nc</value>
+    </values>
+  </entry>
+
+  <entry id="stream_fldfilename_ndep">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <input_pathname>abs</input_pathname>
+    <desc>File of nitrogen deposition, for use_bgc.</desc>
+    <values>
+      <value>lnd/clm2/ndepdata/fndep_elm_cbgc_exp_simyr1849-2101_1.9x2.5_ssp245_c240903.nc</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_first_ndep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>First year of nitrogen deposition to use.</desc>
+    <values>
+      <value>1850</value>
+      <value sim_year="2000">2000</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_last_ndep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Last year of nitrogen deposition to use.</desc>
+    <values>
+      <value>1850</value>
+      <value sim_year="2000">2000</value>
+    </values>
+  </entry>
+
+  <entry id="model_year_align_ndep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Model year of the first year of nitrogen deposition.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="ndepmapalgo">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>How nitrogen deposition is mapped to the land grid; as ELM, the nearest value at single points.</desc>
+    <values>
+      <value>bilinear</value>
+      <value lnd_grid="1x1_brazil">nn</value>
+      <value lnd_grid="1x1_mexicocityMEX">nn</value>
+      <value lnd_grid="1x1_vancouverCAN">nn</value>
+      <value lnd_grid="1x1_urbanc_alpha">nn</value>
+      <value lnd_grid="1x1_camdenNJ">nn</value>
+      <value lnd_grid="1x1_asphaltjungleNJ">nn</value>
+      <value lnd_grid="1x1_tropicAtl">nn</value>
+      <value lnd_grid="5x5_amazon">nn</value>
+    </values>
+  </entry>
+
+  <entry id="stream_fldfilename_pdep">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <input_pathname>abs</input_pathname>
+    <desc>File of phosphorus deposition, for use_bgc.</desc>
+    <values>
+      <value>lnd/clm2/pdepdata/fpdep_clm_hist_simyr2000_1.9x2.5_c150929.nc</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_first_pdep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>First year of phosphorus deposition to use.</desc>
+    <values>
+      <value>2000</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_last_pdep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Last year of phosphorus deposition to use.</desc>
+    <values>
+      <value>2000</value>
+    </values>
+  </entry>
+
+  <entry id="model_year_align_pdep">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Model year of the first year of phosphorus deposition.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="pdepmapalgo">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>How phosphorus deposition is mapped to the land grid; as ELM, the nearest value at single points.</desc>
+    <values>
+      <value>bilinear</value>
+      <value lnd_grid="1x1_brazil">nn</value>
+      <value lnd_grid="1x1_mexicocityMEX">nn</value>
+      <value lnd_grid="1x1_vancouverCAN">nn</value>
+      <value lnd_grid="1x1_urbanc_alpha">nn</value>
+      <value lnd_grid="1x1_camdenNJ">nn</value>
+      <value lnd_grid="1x1_asphaltjungleNJ">nn</value>
+      <value lnd_grid="1x1_tropicAtl">nn</value>
+      <value lnd_grid="5x5_amazon">nn</value>
+    </values>
+  </entry>
+
+  <entry id="stream_fldfilename_popdens">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <input_pathname>abs</input_pathname>
+    <desc>File of population density, for use_bgc.</desc>
+    <values>
+      <value>lnd/clm2/firedata/elmforc.Li_20181205_mod_hist_SSP2_CMIP6_hdm_0.5x0.5_AVHRR_simyr1850-2100_c240906.nc</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_first_popdens">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>First year of population density to use.</desc>
+    <values>
+      <value>1850</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_last_popdens">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Last year of population density to use.</desc>
+    <values>
+      <value>1850</value>
+    </values>
+  </entry>
+
+  <entry id="model_year_align_popdens">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Model year of the first year of population density.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="popdensmapalgo">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>How population density is mapped to the land grid; as ELM, the nearest value at single points.</desc>
+    <values>
+      <value>bilinear</value>
+      <value lnd_grid="1x1_brazil">nn</value>
+      <value lnd_grid="1x1_mexicocityMEX">nn</value>
+      <value lnd_grid="1x1_vancouverCAN">nn</value>
+      <value lnd_grid="1x1_urbanc_alpha">nn</value>
+      <value lnd_grid="1x1_camdenNJ">nn</value>
+      <value lnd_grid="1x1_asphaltjungleNJ">nn</value>
+      <value lnd_grid="1x1_tropicAtl">nn</value>
+      <value lnd_grid="5x5_amazon">nn</value>
+    </values>
+  </entry>
+
+  <entry id="stream_fldfilename_lightng">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <input_pathname>abs</input_pathname>
+    <desc>File of lightning, for use_bgc.</desc>
+    <values>
+      <value>atm/datm7/NASA_LIS/clmforc.Li_2012_climo1995-2011.T62.lnfm_Total_c140423.nc</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_first_lightng">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>First year of lightning to use.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="stream_year_last_lightng">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Last year of lightning to use.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="model_year_align_lightng">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>Model year of the first year of lightning.</desc>
+    <values>
+      <value>1</value>
+    </values>
+  </entry>
+
+  <entry id="lightngmapalgo">
+    <type>char</type>
+    <category>jelm</category>
+    <group>jelm_streams</group>
+    <desc>How lightning is mapped to the land grid; as ELM, the nearest value at single points.</desc>
+    <values>
+      <value>bilinear</value>
+      <value lnd_grid="1x1_brazil">nn</value>
+      <value lnd_grid="1x1_mexicocityMEX">nn</value>
+      <value lnd_grid="1x1_vancouverCAN">nn</value>
+      <value lnd_grid="1x1_urbanc_alpha">nn</value>
+      <value lnd_grid="1x1_camdenNJ">nn</value>
+      <value lnd_grid="1x1_asphaltjungleNJ">nn</value>
+      <value lnd_grid="1x1_tropicAtl">nn</value>
+      <value lnd_grid="5x5_amazon">nn</value>
+    </values>
   </entry>
 
   <entry id="jelm_python" skip_default_entry="true">

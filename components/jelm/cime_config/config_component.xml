@@ -34,6 +34,7 @@
 
   <description>
     <desc compset="_JELM">JAX port of the E3SM land model (vegetation, lake, urban and glacier; satellite phenology; TOP and fineTOP radiation):</desc>
+    <desc compset="_JELM%CNPRDCTCBC">with carbon, nitrogen and phosphorus cycles and methane:</desc>
   </description>
 
   <help>

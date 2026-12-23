@@ -36,7 +36,19 @@ def buildnml(case, caseroot, compname):
     create_namelist_infile(case, os.path.join(caseroot, "user_nl_jelm"), infile)
     here = os.path.join(case.get_value("SRCROOT"), "components", "jelm", "cime_config")
     nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_jelm.xml")])
-    nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID")})
+    compset = case.get_value("COMPSET")
+    bgc = "_JELM%CNPRDCTCBC" in compset
+    nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID"),
+                                    "bgc": "on" if bgc else "off",
+                                    "sim_year": compset.split("_")[0]},
+                         skip_default_for_groups=["jelm_streams"])
+    use_bgc = nmlgen.get_value("use_bgc") == ".true."
+    expect(use_bgc == bgc, "use_bgc is set by the compset, such as I1850JELMCNPRDCTCBC")
+    if use_bgc:
+        expect(nmlgen.get_value("use_finetop_rad") != ".true.",
+               "use_finetop_rad does not work with carbon and nutrient cycles yet")
+        nmlgen.add_default("fsoilordercon")
+        nmlgen.add_defaults_for_group("jelm_streams")
     expect(not (nmlgen.get_value("use_finetop_rad") == ".true."
                 and nmlgen.get_value("use_top_solar_rad") == ".true."),
            "use_finetop_rad and use_top_solar_rad cannot both be true")
@@ -48,7 +60,8 @@ def buildnml(case, caseroot, compname):
     if os.path.exists(data_list):
         os.remove(data_list)
     lnd_in = os.path.join(confdir, "lnd_in")
-    nmlgen.write_output_file(lnd_in, data_list, groups=["jelm_inparm"])
+    nmlgen.write_output_file(lnd_in, data_list,
+                             groups=["jelm_inparm"] + ["jelm_streams"] * use_bgc)
 
     rundir = case.get_value("RUNDIR")
     if os.path.isdir(rundir):

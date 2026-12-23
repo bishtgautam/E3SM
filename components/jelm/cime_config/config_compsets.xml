@@ -11,6 +11,13 @@
     <lname>1850_DATM%QIA_JELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- With carbon, nitrogen and phosphorus cycles and methane. For accelerated spinup set
+       spinup_state = 1 in user_nl_jelm. -->
+  <compset>
+    <alias>I1850JELMCNPRDCTCBC</alias>
+    <lname>1850_DATM%QIA_JELM%CNPRDCTCBC_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <compset>
     <alias>IJELM</alias>
     <lname>2000_DATM%QIA_JELM_SICE_SOCN_SROF_SGLC_SWAV</lname>

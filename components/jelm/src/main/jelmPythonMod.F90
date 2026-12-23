@@ -42,7 +42,7 @@ module jelmPythonMod
      end function jelm_py_get_export
 
      integer(c_int) function jelm_py_step(x2l, nx2l, l2x, nl2x, nstep, ymd, tod, day, &
-          next_sw_calday, orbit) bind(c)
+          next_sw_calday, orbit, supply, nsupply) bind(c)
        import
        real(c_double), intent(in)    :: x2l(*)
        real(c_double), intent(inout) :: l2x(*)
@@ -50,6 +50,8 @@ module jelmPythonMod
        integer(c_int), value         :: nstep, ymd, tod, day  ! end of the step
        real(c_double), value         :: next_sw_calday
        real(c_double), intent(in)    :: orbit(4)  ! eccen, obliqr, lambm0, mvelpp
+       real(c_double), intent(in)    :: supply(*) ! for the carbon and nutrient cycles
+       integer(c_int), value         :: nsupply   ! 0 without them
      end function jelm_py_step
 
      integer(c_int) function jelm_py_pack(kind, data, n) bind(c)

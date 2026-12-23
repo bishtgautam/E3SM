@@ -99,11 +99,13 @@ int jelm_py_get_export(double *l2x, int n) {
 }
 
 int jelm_py_step(const double *x2l, int nx2l, double *l2x, int nl2x, int nstep, int ymd, int tod,
-                 int day, double next_sw_calday, const double *orbit) {
+                 int day, double next_sw_calday, const double *orbit, const double *supply,
+                 int nsupply) {
   guard_t g = enter();
-  return leave(g, PyObject_CallMethod(module, "step", "NNiiiiddddd", in(x2l, 8, nx2l),
+  PyObject *more = nsupply > 0 ? in(supply, 8, nsupply) : Py_NewRef(Py_None);
+  return leave(g, PyObject_CallMethod(module, "step", "NNiiiidddddN", in(x2l, 8, nx2l),
                                       out(l2x, nl2x), nstep, ymd, tod, day, next_sw_calday,
-                                      orbit[0], orbit[1], orbit[2], orbit[3]));
+                                      orbit[0], orbit[1], orbit[2], orbit[3], more));
 }
 
 int jelm_py_pack(const char *kind, double *data, int n) {

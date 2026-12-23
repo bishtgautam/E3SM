@@ -22,6 +22,7 @@ module lnd_comp_mct
   use perf_mod        , only : t_startf, t_stopf
   use jelmPythonMod   , only : jelm_py_get_export
   use jelmMod
+  use jelmBgcStreamsMod, only : jelm_streams_init, jelm_streams_advance
 
   implicit none
   save
@@ -91,6 +92,7 @@ contains
     ! the coupler compares it with the atmosphere's.
     call mct_gsMap_init(gsMap_lnd, cells, mpicom_lnd, LNDID, ncell, ni*nj)
     call lnd_domain_mct(gsMap_lnd, dom_l)
+    if (use_bgc) call jelm_streams_init(LNDID, gsMap_lnd, dom_l, calendar)
 
     call mct_aVect_init(x2l_l, rList=seq_flds_x2l_fields, lsize=ncell)
     call mct_aVect_zero(x2l_l)
@@ -124,6 +126,7 @@ contains
     type(seq_infodata_type), pointer :: infodata
     type(ESMF_Time) :: now, start
     real(r8) :: next_sw_calday, orbit(4)
+    real(r8), allocatable :: supply(:,:)
     integer  :: rc, ymd, tod
 
     call seq_cdata_setptrs(cdata, infodata=infodata)
@@ -132,6 +135,7 @@ contains
     call ESMF_ClockGet(EClock, currTime=now, startTime=start, rc=rc)
     if (rc /= ESMF_SUCCESS) call shr_sys_abort('jELM: ESMF_ClockGet failed')
 
+    allocate(supply(4, merge(ncell, 0, use_bgc)))
     call t_startf('jelm_run')
     if (nstep == 0) call advance(start)
     call advance(now)
@@ -152,7 +156,9 @@ contains
       if (rc == ESMF_SUCCESS) call ESMF_TimeGet(time, dayOfYear=day, rc=rc)
       if (rc /= ESMF_SUCCESS) call shr_sys_abort('jELM: ESMF_TimeGet failed')
       ymd = year*10000 + month*100 + day_of_month
-      call jelm_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, orbit)
+      if (use_bgc) call jelm_streams_advance(ymd, tod, supply)
+      call jelm_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, &
+           orbit, supply)
       if (masterproc .and. (nstep == 0 .or. tod == 0)) then
          write(iulog,'(a,i9,a,i9.8,a,i6)') ' jELM: step ', nstep, ' ends ', ymd, ' ', tod
          call shr_sys_flush(iulog)

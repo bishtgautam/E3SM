@@ -6,5 +6,7 @@
 ! fsurdat     = surface data; cells may not have crops or wetland
 ! use_finetop_rad   = .true. for light on sloping terrain at the scale of the grid cell
 ! use_top_solar_rad = .true. for light among mountains within a grid cell
+! hist_monthly = .true. for monthly means (the default with BGC)
+! spinup_state = 1 for accelerated spinup, in compsets with BGC
 ! jelm_path   = folder with the jelm Python package, to run another version of jELM
 !----------------------------------------------------------------------------------
