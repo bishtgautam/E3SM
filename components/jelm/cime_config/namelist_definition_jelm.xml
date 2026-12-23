@@ -82,6 +82,23 @@
     </values>
   </entry>
 
+  <entry id="hist_means">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>History of means over each hist_nsteps, in place of instantaneous values. Step 0 is a
+      record of its own, as in ELM.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="hist_fields">
+    <type>char(200)</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Fields to write to history, by their names in the file; all if empty.</desc>
+    <values><value></value></values>
+  </entry>
+
   <entry id="use_finetop_rad">
     <type>logical</type>
     <category>jelm</category>

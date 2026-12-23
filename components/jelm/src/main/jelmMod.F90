@@ -60,15 +60,19 @@ contains
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
     logical            :: use_finetop_rad, use_top_solar_rad
+    logical            :: hist_means
+    character(len=32)  :: hist_fields(200)
     character(len=64)  :: numbers(10)
-    integer :: unit, ierr, mine, spinup_state
+    integer :: unit, ierr, mine, spinup_state, n
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, hist_monthly, use_finetop_rad, use_top_solar_rad, &
+         co2_ppmv, hist_nsteps, hist_monthly, hist_means, hist_fields, use_finetop_rad, use_top_solar_rad, &
          use_bgc, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
 
     case_name = case
     use_finetop_rad = .false.
     use_top_solar_rad = .false.
+    hist_means = .false.
+    hist_fields = ' '
     fsoilordercon = ' '
     finidat = ' '
     spinup_state = 0
@@ -127,7 +131,15 @@ contains
          'fsoilordercon='//trim(fsoilordercon)//new_line('a')// &
          'spinup_state='//trim(numbers(9))//new_line('a')// &
          'hist_monthly='//trim(numbers(10))//new_line('a')// &
-         'finidat='//trim(finidat)
+         'finidat='//trim(finidat)//new_line('a')// &
+         'hist_means='//merge('1', '0', hist_means)//new_line('a')// &
+         'hist_fields='
+    do n = 1, size(hist_fields)
+       if (hist_fields(n) == ' ') cycle
+       if (len_trim(options) + len_trim(hist_fields(n)) + 1 > len(options)) &
+            call shr_sys_abort('jELM: hist_fields is too long')
+       options = trim(options)//trim(hist_fields(n))//','
+    end do
 
     call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
          'start')
