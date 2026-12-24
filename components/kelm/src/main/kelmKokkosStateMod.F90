@@ -54,7 +54,7 @@ module kelmKokkosStateMod
                                     patch_height_top, &
                                col_soil_color, col_albsat, col_albdry, col_pct_clay
   use shr_dust_mod   , only : dust_emis_scheme
-  use kelmSurfdataMod, only : topo_std, topo_slope, monthly_lai, monthly_sai, &
+  use kelmSurfdataMod, only : topo_std, topo_slope, monthly_lai, monthly_sai, pft_type_cell, &
                                monthly_height_top, monthly_height_bot, &
                                top_stdev_elev, top_sky_view, top_terrain_config, &
                                top_sinsl_cosas, top_sinsl_sinas, &
@@ -195,6 +195,7 @@ module kelmKokkosStateMod
   public :: kelm_kokkos_seed_stomata_closed
   public :: kelm_kokkos_push_latlon
   public :: kelm_push_monthly_phenology
+  public :: kelm_push_lai_sai
   public :: kelm_kokkos_push_forcing
   public :: kelm_kokkos_push_root_statics
   public :: kelm_kokkos_push_snicar_tables
@@ -1349,6 +1350,52 @@ contains
     end subroutine fill
 
   end subroutine kelm_push_monthly_phenology
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_push_lai_sai(elm, lai, sai, slot)
+    !
+    ! Replace the device's monthly LAI and SAI with a cell's own values
+    ! (kelmLaiStreamMod), for the two month slots phenology is using. The other
+    ! ten are zeroed. The values belong to the cell's PFT_TYPE; patches of any
+    ! other PFT, and those phenology skips, get zero.
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    real(r8), intent(in) :: lai(:,:), sai(:,:)   ! (cell, 12)
+    integer , intent(in) :: slot(2)              ! 1-based months
+
+    real(r8), allocatable :: b(:,:)
+    integer :: ierr, sz(2)
+    character(len=*), parameter :: subname = '(kelm_push_lai_sai) '
+
+    if (n_kokkos_patch <= 0) return
+    allocate(b(n_kokkos_patch, 12))
+    sz(1) = n_kokkos_patch; sz(2) = 12
+
+    call fill(lai); call kELMSetMonthlyLai(elm, b, sz, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetMonthlyLai')
+    call fill(sai); call kELMSetMonthlySai(elm, b, sz, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: SetMonthlySai')
+
+    deallocate(b)
+
+  contains
+    subroutine fill(src)
+      real(r8), intent(in) :: src(:,:)
+      integer :: kp, p, c, g
+      b = 0.0_r8
+      do kp = 1, n_kokkos_patch
+         p = patch_of_kpatch(kp); c = patch_column(p)
+         if (lun_itype(col_landunit(c)) /= istsoil) cycle
+         if (patch_itype(p) == 0)                   cycle
+         g = lun_gridcell(col_landunit(c))
+         if (patch_itype(p) /= pft_type_cell(g))    cycle
+         b(kp, slot(1)) = src(g, slot(1))
+         b(kp, slot(2)) = src(g, slot(2))
+      end do
+    end subroutine fill
+
+  end subroutine kelm_push_lai_sai
 
 
   subroutine kelm_kokkos_push_latlon(elm, lat, lon, logunit)

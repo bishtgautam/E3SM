@@ -321,6 +321,8 @@ if ($LND_GRID eq "null") {
     # the namelist defaults), so an executable built before they existed
     # still reads the lnd_in this script writes.
 
+    # use_lai_streams and its stream settings are left out the same way.
+
     # Placeholder for the unported Photosynthesis; off by default.
     add_default($nl, 'kelm_stomata_closed');
 
