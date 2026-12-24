@@ -107,6 +107,13 @@ module kelmSurfdataMod
   real(r8), public, pointer :: topo_slope(:)    => null()  ! (ncells) max(SLOPE, 0.2), degrees
 
   !--------------------------------------------------------------------------
+  ! Calibrated hydrology parameters, optional on the file, under ELM's names
+  ! and with ELM's defaults (SoilHydrologyType InitCold).
+  !--------------------------------------------------------------------------
+  real(r8), public, pointer :: fdrain(:)        => null()  ! (ncells) drainage decay factor, 1/m [2.5]
+  real(r8), public, pointer :: pc_h2osfc(:)     => null()  ! (ncells) 'pc', surface water threshold probability [0.4]
+
+  !--------------------------------------------------------------------------
   ! TOP sub-grid topographic solar radiation (ELM: use_top_solar_rad), per
   ! owned cell. Read only when the caller asks (read_top); ELM:
   ! surfrdMod :: surfrd_get_topo_for_solar_rad.
@@ -282,6 +289,7 @@ contains
     end if
 
     allocate(topo_std(ncells), topo_slope(ncells))
+    allocate(fdrain(ncells), pc_h2osfc(ncells))
     allocate(pct_natveg(ncells), pct_crop(ncells), pct_lake(ncells), &
              pct_wetland(ncells), pct_glacier(ncells), fmax(ncells), &
              soil_color(ncells))
@@ -318,6 +326,15 @@ contains
     ! max(SLOPE, 0.2)), and every ELM use of the slope (drainage, perched
     ! drainage, h2osfc threshold, micro_sigma) sees the clamped value.
     topo_slope(:) = max(topo_slope(:), 0.2_r8)
+
+    ! ---- calibrated hydrology parameters (optional on the file) ----
+    call read_gc_real1d_opt(iulog, ncid, fname, 'fdrain', ngrid, cell_ids, fdrain   , 2.5_r8)
+    call read_gc_real1d_opt(iulog, ncid, fname, 'pc'    , ngrid, cell_ids, pc_h2osfc, 0.4_r8)
+    ! Written so that a NaN fails too.
+    if (.not. all(fdrain > 0._r8 .and. fdrain < 1.e3_r8)) &
+         call shr_sys_abort(subname//' ERROR: fdrain must be > 0 and < 1000 on '//trim(fname))
+    if (.not. all(pc_h2osfc > 0._r8 .and. pc_h2osfc < 1._r8)) &
+         call shr_sys_abort(subname//' ERROR: pc must be between 0 and 1 on '//trim(fname))
 
     ! ---- TOP solar radiation (ELM: surfrd_get_topo_for_solar_rad) ----
     ! STDEV_ELEV, falling back to STD_ELEV as ELM does; the other four are
@@ -1075,6 +1092,8 @@ contains
     if (associated(pct_nat_pft)) deallocate(pct_nat_pft)
     if (associated(topo_std))    deallocate(topo_std)
     if (associated(topo_slope))  deallocate(topo_slope)
+    if (associated(fdrain))      deallocate(fdrain)
+    if (associated(pc_h2osfc))   deallocate(pc_h2osfc)
     if (associated(top_stdev_elev)) deallocate(top_stdev_elev, top_sky_view, &
          top_terrain_config, top_sinsl_cosas, top_sinsl_sinas)
     if (associated(ft_slope_deg)) deallocate(ft_slope_deg, ft_aspect_deg, ft_sky_view_factor, &

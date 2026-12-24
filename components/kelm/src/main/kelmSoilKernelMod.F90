@@ -71,7 +71,7 @@ module kelmSoilKernelMod
                                    sp_ice     => col_h2osoi_ice, &
                                    sp_vol     => col_h2osoi_vol, &
                                    soil_prop_built
-  use kelmSurfdataMod    , only : topo_slope, fmax
+  use kelmSurfdataMod    , only : topo_slope, fmax, fdrain, pc_h2osfc
   use kelmKokkosStateMod , only : n_kokkos_col, n_kokkos_patch, &
                                    col_of_kcol, kcol_of_col, &
                                    patch_of_kpatch, kpatch_of_patch, &
@@ -165,7 +165,7 @@ contains
     ! h2osfc_thresh (ELM SoilHydrologyType InitCold)
     real(r8) :: msig, dthr, fd, dfdd
     real(r8), parameter :: slopebeta = 3.0_r8, slopemax = 0.4_r8   ! initVerticalMod
-    real(r8), parameter :: pc_thresh = 0.4_r8                       ! :569 default
+    real(r8) :: pc_thresh                                           ! the cell's pc
     real(r8) :: slope0
 
     if (.not. kokkos_state_built) call shr_sys_abort(subname//'ERROR: maps not built')
@@ -426,7 +426,12 @@ contains
     ! Per cell (`cell`), then the natural columns' copies.
     call cell_statics_push(elm, 'cell:wtfact', fmax(1:num_gridcells_local()))
     call cell_statics_push(elm, 'cell:topo_slope', topo_slope(1:num_gridcells_local()))
+    call cell_statics_push(elm, 'cell:fdrain', fdrain(1:num_gridcells_local()))
+    call cell_statics_push(elm, 'cell:pc', pc_h2osfc(1:num_gridcells_local()))
     call kELMGatherNaturalStatics(elm, ierr); call check(ierr, subname, 'GatherNaturalStatics')
+    if (masterproc .and. num_gridcells_local() > 0) write(logunit,'(a,4es12.4)') subname// &
+         'fdrain min/max, pc min/max (master rank) ', minval(fdrain), maxval(fdrain), &
+         minval(pc_h2osfc), maxval(pc_h2osfc)
 
     ! ELM, SoilHydrologyType InitCold, non-urban branch with
     ! use_var_soil_thick = .false. (the default):
@@ -451,15 +456,15 @@ contains
     ! Surface-water depth threshold ("fill & spill"): ELM SoilHydrologyType
     ! InitCold (SoilHydrologyType.F90:581-594), whose constants carry _r8.
     ! pc is ELM's gridcell pc, read from surfdata 'pc' or defaulted to 0.4
-    ! (:567-569); no kELM surfdata carries it. Infiltration's frac_infclust
-    ! uses the same pc (SoilHydrologyMod.F90:451; the C++ default in
-    ! ELMImpl.h must match pc_thresh). This was hardcoded 0 while its
+    ! (:567-569). Infiltration's frac_infclust uses the same pc, pushed
+    ! above as cell:pc (SoilHydrologyMod.F90:451). This was hardcoded 0 while its
     ! comment described the relation, which made h2osfc runoff
     ! (proportional to h2osfc - h2osfc_thresh) 4% high on 1x1_glc's April
     ! ponds, where ELM's threshold is 0.1156 mm.
     slope0 = slopemax**(-1._r8/slopebeta)
     do kc = 1, n_kokkos_col
        msig = (topo_slope(lun_gridcell(col_landunit(col_of_kcol(kc)))) + slope0)**(-slopebeta)
+       pc_thresh = pc_h2osfc(lun_gridcell(col_landunit(col_of_kcol(kc))))
        rcol(kc) = 0._r8
        if (msig > 1.e-6_r8) then
           dthr = 0.0
