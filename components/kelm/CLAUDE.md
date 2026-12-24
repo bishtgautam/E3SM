@@ -387,8 +387,10 @@ module decides which year those two hold.
   the previous year. Years cycle over `stream_year_first_lai` ..
   `stream_year_last_lai`, so the December before the first year is the last
   year's.
-- **One value per cell**, for the patch of the cell's `PFT_TYPE`. If the year's
-  land cover differs from that PFT, the LAI is still the year's.
+- **One value per cell**, for the patch of the cell's `PFT_TYPE`, which must be
+  the dominant class the files were made with; the model does not check. In
+  years when the land cover differs from that class, the tool writes the cell's
+  own mean over its matching years, and marks them in a mask file.
 - **Not restarted**: a continue run reads its two months again.
 - ELM's own `lai_streams` differs: LAI only (SAI stays fsurdat's), one field per
   PFT on a lat-lon grid.
