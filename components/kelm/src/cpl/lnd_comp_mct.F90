@@ -338,6 +338,7 @@ CONTAINS
     integer :: npass                 ! kelm_run passes so far in this call
     integer  :: rc, cyr, cmon, cday, ctod, cymd
     integer  :: hist_year, hist_month, hist_day, hist_tod
+    integer  :: phen_year            ! year of the phenology date (month, day)
     character(len=256) :: step_date  ! model date for the per-step log lines
     !-------------------------------------------------------------------------------
 
@@ -423,7 +424,7 @@ CONTAINS
        ! above). The EClock date used before was therefore one step behind
        ! ELM at every day boundary, which shifted the monthly LAI/SAI weights
        ! and left January ELAI 2.8e-5 and ESAI 8.6e-6 off ELM.
-       call ESMF_TimeGet(kelm_clock_time + kelm_step, mm=month, dd=day, rc=rc)
+       call ESMF_TimeGet(kelm_clock_time + kelm_step, yy=phen_year, mm=month, dd=day, rc=rc)
        call chkrc(rc, 'lnd::lnd_run_mct: ESMF_TimeGet phenology date')
 
        ! ELM's per-step lines (elm_driver.F90). Both carry the clock as it
@@ -440,7 +441,7 @@ CONTAINS
                       nextsw_cday, declinp1, doalb=doalb_step, &
                       hist_year=hist_year, hist_month=hist_month, &
                       hist_day=hist_day, hist_tod=hist_tod, &
-                      repeat_pass=(npass > 0))
+                      repeat_pass=(npass > 0), phen_year=phen_year)
        call kelm_t_stop('kelm_run')
        npass = npass + 1
 

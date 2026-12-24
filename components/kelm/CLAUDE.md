@@ -373,6 +373,26 @@ DustDryDep.
   Pamir soils are never wetter than `gwc_thr`, so a `gwc_thr` perturbation goes
   unnoticed there; the negative control perturbs clay instead.
 
+## Yearly LAI and SAI (`use_lai_streams`)
+
+`src/main/kelmLaiStreamMod.F90` replaces fsurdat's repeating MONTHLY_LAI and
+MONTHLY_SAI with values that differ by year. The library is unchanged: it
+still holds twelve month slots and interpolates between two of them, and the
+module decides which year those two hold.
+
+- **Files**: one per year on the grid of fsurdat, `LAI(time, gridcell)` and
+  `SAI(time, gridcell)`, from `tools/make_lai_sai_stream.py`. The name in
+  `stream_fldfilename_lai` holds `%y`.
+- **The year ends matter**: before mid-January the first month is December of
+  the previous year. Years cycle over `stream_year_first_lai` ..
+  `stream_year_last_lai`, so the December before the first year is the last
+  year's.
+- **One value per cell**, for the patch of the cell's `PFT_TYPE`. If the year's
+  land cover differs from that PFT, the LAI is still the year's.
+- **Not restarted**: a continue run reads its two months again.
+- ELM's own `lai_streams` differs: LAI only (SAI stays fsurdat's), one field per
+  PFT on a lat-lon grid.
+
 ## Restarts
 
 kELM writes ALL persistent state (`src/main/kelmRestMod.F90`): every field of

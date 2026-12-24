@@ -189,6 +189,50 @@ memory, run time and the restart size. Matches ELM's use_single_pft, which
 gives the other PFTs zero weight (inactive). Needs a cold start.
 </entry>
 
+<entry id="use_lai_streams"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm" >
+Default: .false.
+If .true., read monthly LAI and SAI year by year from stream_fldfilename_lai
+instead of repeating fsurdat's MONTHLY_LAI and MONTHLY_SAI every year. fsurdat
+must carry PFT_TYPE: the files hold one value per gridcell, which goes to the
+patch of that PFT. Vegetation heights still come from fsurdat. ELM's switch of
+the same name covers LAI only.
+</entry>
+
+<entry id="stream_fldfilename_lai"
+       type="char*256"
+       category="kelm"
+       group="kelm_inparm"
+       valid_values="" >
+Full pathname of the yearly LAI and SAI files, with %y where the four-digit
+year goes. Each holds LAI(time, gridcell) and SAI(time, gridcell): 12 monthly
+means on the grid of fsurdat (tools/make_lai_sai_stream.py writes them).
+Used only with use_lai_streams.
+</entry>
+
+<entry id="stream_year_first_lai"
+       type="integer"
+       category="kelm"
+       group="kelm_inparm" >
+First year of the LAI and SAI files to use.
+</entry>
+
+<entry id="stream_year_last_lai"
+       type="integer"
+       category="kelm"
+       group="kelm_inparm" >
+Last year of the LAI and SAI files to use. The years cycle.
+</entry>
+
+<entry id="model_year_align_lai"
+       type="integer"
+       category="kelm"
+       group="kelm_inparm" >
+Model year that uses stream_year_first_lai.
+</entry>
+
 <entry id="kelm_hist_off"
        type="logical"
        category="kelm"

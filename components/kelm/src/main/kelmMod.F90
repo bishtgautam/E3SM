@@ -84,6 +84,10 @@ module kelmMod
                                       K_SOILTEMP, K_SOILFLUX, K_SURFRUNOFF, &
                                       K_ROOTWATER, K_HYDRODRAIN, kernel_active, &
                                       any_kernel_active, NKERNEL, kernel_name
+  use kelmLaiStreamMod      , only : use_lai_streams, stream_fldfilename_lai, &
+                                      stream_year_first_lai, stream_year_last_lai, &
+                                      model_year_align_lai, kelm_lai_stream_check, &
+                                      kelm_lai_stream_advance, kelm_lai_stream_clean
   use kelmKokkosStateMod    , only : kelm_kokkos_state_init, &
                                       kelm_kokkos_check_map_invariants, &
                                       kelm_kokkos_seed_topology, &
@@ -329,6 +333,9 @@ contains
                             kelm_kernel_reports, use_top_solar_rad, use_finetop_rad, &
                             albice, use_modified_infil, run_zero_weight_urban, kelm_hist_off, &
                             use_surfdata_soil_albedo, use_single_pft, &
+                            use_lai_streams, stream_fldfilename_lai, &
+                            stream_year_first_lai, stream_year_last_lai, &
+                            model_year_align_lai, &
                             kelm_hist_empty_htapes, kelm_hist_nhtfrq, kelm_hist_mfilt
 
     ! defaults
@@ -350,6 +357,11 @@ contains
     kelm_hist_off        = .false.
     run_zero_weight_urban = .true.
     use_single_pft        = .false.
+    use_lai_streams        = .false.
+    stream_fldfilename_lai = ' '
+    stream_year_first_lai  = 0
+    stream_year_last_lai   = 0
+    model_year_align_lai   = 0
     fparamfile            = ' '
     kelm_do_albedo       = .true.
     albice               = (/ 0.60_r8, 0.40_r8 /)
@@ -417,6 +429,15 @@ contains
     call mpi_bcast (use_surfdata_soil_albedo, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (run_zero_weight_urban , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (use_single_pft        , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (use_lai_streams       , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (stream_fldfilename_lai, len(stream_fldfilename_lai), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    call mpi_bcast (stream_year_first_lai , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call mpi_bcast (stream_year_last_lai  , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call mpi_bcast (model_year_align_lai  , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
+    call kelm_lai_stream_check()
+    if (use_lai_streams .and. kelm_perf_ncells > 0) then
+       call shr_sys_abort(subname//' ERROR: use_lai_streams is not available in perf mode')
+    end if
     ! An ELM finidat carries every natpft patch; kELM's finidat mapping has
     ! not been checked against a one-patch subgrid, so allow only cold starts.
     if (use_single_pft .and. len_trim(finidat) > 0) then
@@ -450,6 +471,13 @@ contains
        write(logunit,*) '   use_surfdata_soil_albedo = ', use_surfdata_soil_albedo
        write(logunit,*) '   run_zero_weight_urban  = ', run_zero_weight_urban
        write(logunit,*) '   use_single_pft         = ', use_single_pft
+       write(logunit,*) '   use_lai_streams        = ', use_lai_streams
+       if (use_lai_streams) then
+          write(logunit,*) '   stream_fldfilename_lai = ', trim(stream_fldfilename_lai)
+          write(logunit,*) '   stream_year_first_lai  = ', stream_year_first_lai
+          write(logunit,*) '   stream_year_last_lai   = ', stream_year_last_lai
+          write(logunit,*) '   model_year_align_lai   = ', model_year_align_lai
+       end if
        write(logunit,*) '   kelm_hist_off          = ', kelm_hist_off
        write(logunit,*) '   fparamfile            = ', trim(fparamfile)
        write(logunit,*) '   fsnowoptics           = ', trim(fsnowoptics)
@@ -608,7 +636,7 @@ contains
                                 read_top=use_top_solar_rad, &
                                 read_finetop=use_finetop_rad, &
                                 read_soil_albedo=use_surfdata_soil_albedo, &
-                                read_pft_type=use_single_pft)
+                                read_pft_type=use_single_pft .or. use_lai_streams)
        call kelm_t_stop('kelm_read_surfdata')
        call kelm_report_composition(logunit)
        call kelm_build_subgrid(logunit, num_cells_owned)
@@ -966,7 +994,7 @@ contains
   subroutine kelm_run(logunit, coupling_dt_in_sec, month, day, &
                        nextsw_cday, declinp1, doalb, &
                        hist_year, hist_month, hist_day, hist_tod, &
-                       repeat_pass)
+                       repeat_pass, phen_year)
     !
     ! !DESCRIPTION:
     ! Advance kELM one coupling interval.
@@ -993,6 +1021,9 @@ contains
     ! repeat pass re-adjusts the already-adjusted forcing; kELM keeps the
     ! device's radiation instead of re-pushing the coupler's to match.
     logical, intent(in), optional :: repeat_pass
+    ! The year of month,day above. Only use_lai_streams needs it: the
+    ! climatology of fsurdat has no year.
+    integer, intent(in), optional :: phen_year
 
     logical :: do_albedo_this_step
     logical :: doalb_in            ! the driver's doalb, independent of config
@@ -1179,6 +1210,16 @@ contains
           call kelm_push_monthly_phenology(kelm_state, logunit)
           monthly_phen_pushed = .true.
        end if
+       ! LAI and SAI of this date's year, over the climatology just pushed.
+       ! On a continue run this also overwrites the restart's monthly fields.
+       if (subgrid_built .and. doalb_in .and. use_lai_streams) then
+          if (.not. present(phen_year)) call shr_sys_abort( &
+               '(kelm_run) ERROR: use_lai_streams needs phen_year')
+          call kelm_t_start('kelm_lai_stream')
+          call kelm_lai_stream_advance(kelm_state, logunit, phen_year, month, day, &
+                                       nlon_g*nlat_g, natural_id_cells_owned)
+          call kelm_t_stop('kelm_lai_stream')
+       end if
     end if
 
     if (kokkos_state_built) then
@@ -1359,6 +1400,7 @@ contains
        call kELMKokkosFinalize()
     end if
 
+    call kelm_lai_stream_clean()
     call kelm_forcing_clean()
     call kelm_surface_state_clean()
     call kelm_filters_clean()
