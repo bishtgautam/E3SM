@@ -20,7 +20,6 @@ module kelmForcingMod
   use shr_kind_mod, only : r8 => shr_kind_r8
   use shr_sys_mod , only : shr_sys_abort, shr_sys_flush
   use kelmSpmdMod, only : masterproc, iam
-  use mct_mod     , only : mct_aVect
   use kelm_cpl_indices
 
   implicit none
@@ -107,12 +106,13 @@ contains
   subroutine kelm_import(logunit, x2l)
     !
     ! !DESCRIPTION:
-    ! Copy this timestep's forcing out of the coupler's attribute vector.
+    ! Copy this timestep's forcing out of the coupler's fields: x2l is (field,
+    ! cell), the MCT attribute vector's rAttr or the transposed MOAB tags.
     !
     implicit none
     !
-    integer        , intent(in) :: logunit
-    type(mct_aVect), intent(in) :: x2l
+    integer , intent(in) :: logunit
+    real(r8), intent(in) :: x2l(:,:)   ! (field, cell)
     !
     integer :: g
 
@@ -127,41 +127,41 @@ contains
     end if
 
     do g = 1, ncells_f
-       forc_z(g)     = x2l%rAttr(index_x2l_Sa_z      , g)
-       forc_topo(g)  = x2l%rAttr(index_x2l_Sa_topo   , g)
-       forc_u(g)     = x2l%rAttr(index_x2l_Sa_u      , g)
-       forc_v(g)     = x2l%rAttr(index_x2l_Sa_v      , g)
-       forc_ptem(g)  = x2l%rAttr(index_x2l_Sa_ptem   , g)
-       forc_shum(g)  = x2l%rAttr(index_x2l_Sa_shum   , g)
-       forc_pbot(g)  = x2l%rAttr(index_x2l_Sa_pbot   , g)
-       forc_tbot(g)  = x2l%rAttr(index_x2l_Sa_tbot   , g)
-       if (associated(forc_co2)) forc_co2(g) = x2l%rAttr(index_x2l_Sa_co2diag, g)
-       forc_lwrad(g) = x2l%rAttr(index_x2l_Faxa_lwdn , g)
-       forc_rainc(g) = x2l%rAttr(index_x2l_Faxa_rainc, g)
-       forc_rainl(g) = x2l%rAttr(index_x2l_Faxa_rainl, g)
-       forc_snowc(g) = x2l%rAttr(index_x2l_Faxa_snowc, g)
-       forc_snowl(g) = x2l%rAttr(index_x2l_Faxa_snowl, g)
-       forc_swndr(g) = x2l%rAttr(index_x2l_Faxa_swndr, g)
-       forc_swvdr(g) = x2l%rAttr(index_x2l_Faxa_swvdr, g)
-       forc_swndf(g) = x2l%rAttr(index_x2l_Faxa_swndf, g)
-       forc_swvdf(g) = x2l%rAttr(index_x2l_Faxa_swvdf, g)
+       forc_z(g)     = x2l(index_x2l_Sa_z      , g)
+       forc_topo(g)  = x2l(index_x2l_Sa_topo   , g)
+       forc_u(g)     = x2l(index_x2l_Sa_u      , g)
+       forc_v(g)     = x2l(index_x2l_Sa_v      , g)
+       forc_ptem(g)  = x2l(index_x2l_Sa_ptem   , g)
+       forc_shum(g)  = x2l(index_x2l_Sa_shum   , g)
+       forc_pbot(g)  = x2l(index_x2l_Sa_pbot   , g)
+       forc_tbot(g)  = x2l(index_x2l_Sa_tbot   , g)
+       if (associated(forc_co2)) forc_co2(g) = x2l(index_x2l_Sa_co2diag, g)
+       forc_lwrad(g) = x2l(index_x2l_Faxa_lwdn , g)
+       forc_rainc(g) = x2l(index_x2l_Faxa_rainc, g)
+       forc_rainl(g) = x2l(index_x2l_Faxa_rainl, g)
+       forc_snowc(g) = x2l(index_x2l_Faxa_snowc, g)
+       forc_snowl(g) = x2l(index_x2l_Faxa_snowl, g)
+       forc_swndr(g) = x2l(index_x2l_Faxa_swndr, g)
+       forc_swvdr(g) = x2l(index_x2l_Faxa_swvdr, g)
+       forc_swndf(g) = x2l(index_x2l_Faxa_swndf, g)
+       forc_swvdf(g) = x2l(index_x2l_Faxa_swvdf, g)
 
        ! Positional, and the position is the contract: AerosolFluxes indexes
        ! this array by number, so a reordering here is silent and wrong.
-       forc_aer(g, 1)  = x2l%rAttr(index_x2l_Faxa_bcphidry, g)
-       forc_aer(g, 2)  = x2l%rAttr(index_x2l_Faxa_bcphodry, g)
-       forc_aer(g, 3)  = x2l%rAttr(index_x2l_Faxa_bcphiwet, g)
-       forc_aer(g, 4)  = x2l%rAttr(index_x2l_Faxa_ocphidry, g)
-       forc_aer(g, 5)  = x2l%rAttr(index_x2l_Faxa_ocphodry, g)
-       forc_aer(g, 6)  = x2l%rAttr(index_x2l_Faxa_ocphiwet, g)
-       forc_aer(g, 7)  = x2l%rAttr(index_x2l_Faxa_dstwet1 , g)
-       forc_aer(g, 8)  = x2l%rAttr(index_x2l_Faxa_dstdry1 , g)
-       forc_aer(g, 9)  = x2l%rAttr(index_x2l_Faxa_dstwet2 , g)
-       forc_aer(g, 10) = x2l%rAttr(index_x2l_Faxa_dstdry2 , g)
-       forc_aer(g, 11) = x2l%rAttr(index_x2l_Faxa_dstwet3 , g)
-       forc_aer(g, 12) = x2l%rAttr(index_x2l_Faxa_dstdry3 , g)
-       forc_aer(g, 13) = x2l%rAttr(index_x2l_Faxa_dstwet4 , g)
-       forc_aer(g, 14) = x2l%rAttr(index_x2l_Faxa_dstdry4 , g)
+       forc_aer(g, 1)  = x2l(index_x2l_Faxa_bcphidry, g)
+       forc_aer(g, 2)  = x2l(index_x2l_Faxa_bcphodry, g)
+       forc_aer(g, 3)  = x2l(index_x2l_Faxa_bcphiwet, g)
+       forc_aer(g, 4)  = x2l(index_x2l_Faxa_ocphidry, g)
+       forc_aer(g, 5)  = x2l(index_x2l_Faxa_ocphodry, g)
+       forc_aer(g, 6)  = x2l(index_x2l_Faxa_ocphiwet, g)
+       forc_aer(g, 7)  = x2l(index_x2l_Faxa_dstwet1 , g)
+       forc_aer(g, 8)  = x2l(index_x2l_Faxa_dstdry1 , g)
+       forc_aer(g, 9)  = x2l(index_x2l_Faxa_dstwet2 , g)
+       forc_aer(g, 10) = x2l(index_x2l_Faxa_dstdry2 , g)
+       forc_aer(g, 11) = x2l(index_x2l_Faxa_dstwet3 , g)
+       forc_aer(g, 12) = x2l(index_x2l_Faxa_dstdry3 , g)
+       forc_aer(g, 13) = x2l(index_x2l_Faxa_dstwet4 , g)
+       forc_aer(g, 14) = x2l(index_x2l_Faxa_dstdry4 , g)
     end do
 
     nimports = nimports + 1

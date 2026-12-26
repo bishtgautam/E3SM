@@ -53,10 +53,11 @@ cd cime/scripts
 
 Then `./case.build`, and run. Three gotchas, all of which will bite:
 
-1. **`--driver mct` is required.** This repo defaults `COMP_INTERFACE=moab` (from
-   `driver-moab/cime_config/config_component.xml`), for ELM cases too. kELM only
-   ships an MCT layer, so `cime_config/buildnml` asserts `COMP_INTERFACE == mct`
-   and fails at `case.setup` if not.
+1. **Pick the driver on purpose.** Without `--driver`, this repo builds a case with
+   `COMP_INTERFACE=moab` (from `driver-moab/cime_config/config_component.xml`), for
+   ELM too. kELM runs with both drivers and gives the same answers; `--driver moab`
+   needs `MOAB_ROOT` in the machine's configuration. The two drivers need separate
+   builds. See "The two drivers".
 2. **`./case.submit` fails on this laptop** with an hwloc error -- the machine's
    `mpirun` args include `--bind-to hwthread`, which macOS does not support. Run
    the exe directly instead:
@@ -76,7 +77,7 @@ Check `run/lnd.log.*` for the kELM banner and per-rank cell counts, and
 
 | File | Role |
 |---|---|
-| `src/cpl/lnd_comp_mct.F90` | MCT layer: `lnd_{init,run,final}_mct`, gsMap, domain |
+| `src/cpl/lnd_comp_mct.F90` | Coupling layer for both drivers: `lnd_{init,run,final}_mct`, gsMap, domain; MOAB code under `HAVE_MOAB` |
 | `src/cpl/kelmLndExportMod.F90` | l2x export: ELM's `lnd_export` signs/units over the library's `lnd2atm` cell means (`Lnd2Atm.cpp`) |
 | `src/main/kelmMod.F90`    | Decomposition + namelist + `kelm_{init,run,final}` |
 | `src/main/kelmIO.F90`     | PIO read of the land domain file |
@@ -161,8 +162,30 @@ Read out of `driver-mct/main/seq_domain_mct.F90`; each one aborts the run if bro
 - `mask` and `frac` come straight from the domain file, which is what satisfies
   `seq_domain_check_fracmask` (it aborts on `frac /= 0` where `mask == 0`).
 - **`lnd_domain` is a MOAB-only `seq_infodata_PutData` argument.** It exists in
-  `driver-moab/shr/seq_infodata_mod.F90` but not in driver-mct's; passing it will
-  not compile under mct.
+  `driver-moab/shr/seq_infodata_mod.F90` but not in driver-mct's, so the call that
+  passes it sits under `HAVE_MOAB`.
+
+## The two drivers (MOAB since 2026-12-26)
+
+driver-mct and driver-moab call the same `lnd_{init,run,final}_mct`. The build defines
+`HAVE_MOAB` when `COMP_INTERFACE=moab`; all MOAB code is under it, in
+`src/cpl/lnd_comp_mct.F90` only. Durable facts:
+
+- **kELM registers its owned land cells as a MOAB point cloud** (app `LNDMB`, id
+  `mlnid`), as ELM does. `GLOBAL_ID` is the global grid ID, the gsMap's. The coupler
+  reads its own land mesh from the `lnd_domain` file (`fatmlndfrc`), drops the
+  `mask == 0` cells, and matches by that ID.
+- **Fields travel in MOAB tags, not in `x2l_l`/`l2x_l`.** Those vectors are still built,
+  for the field indices and the BGC streams' grid, but carry no data under MOAB. Read
+  or write coupler fields through the arrays `kelm_import` and `kelm_lnd_export` take.
+- **Tags are (cell, field); kELM's arrays are (field, cell).** `moab_import` and
+  `moab_export` transpose.
+- **Area goes over in radians^2, unconverted**, and `aream` is only defined: the coupler
+  fills it.
+- **Checked 2026-12-26, land-only (DATM), bit for bit against MCT**, h0 and restarts:
+  SP, transient land use and BGC on ne4pg2 (5 days, 4 ranks; BGC on 30 cells), and
+  transient crops on 10 cells (8 days across January 1). SP on 1, 2 and 4 ranks and
+  crops on 1 and 2 agree, and restarts are exact. Not run: EAM/EAMxx, MOSART, GPU.
 
 ## Namelist
 
@@ -191,8 +214,8 @@ cases -- use a standard grid.
 
 ## Not supported yet
 
-Multi-instance (`NINST_LND > 1` is asserted against in `buildnml`), the moab
-driver, `RUN_TYPE=hybrid` (it cold-starts kELM: `finidat` reads ELM files,
+Multi-instance (`NINST_LND > 1` is asserted against in `buildnml`),
+`RUN_TYPE=hybrid` (it cold-starts kELM: `finidat` reads ELM files,
 not kELM restarts). Lake state restarts (`LAKECOL`, since
 Stage 6.5); urban state restarts (`URBLUN`, since Stage 6.7; every urban
 surface record is indexed by landunit); glacier state restarts (`GLCCOL`).
