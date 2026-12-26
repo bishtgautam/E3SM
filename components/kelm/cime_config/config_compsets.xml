@@ -19,6 +19,13 @@
     <lname>1850_DATM%QIA_KELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- Transient, SP: ELM's I20TRELM with SROF in place of MOSART. CO2 from
+       the coupler (KELM_CO2_TYPE = diagnostic), 1850-2000 aerosols. -->
+  <compset>
+    <alias>I20TRKELM</alias>
+    <lname>20TR_DATM%QIA_KELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <!-- BGC: ELM's I1850CNPRDCTCBC (CNP, RD, CTC, CH4). AD spinup with
        ./xmlchange KELM_BLDNML_OPTS="-bgc_spinup on". The case still needs
        the _cnp fsurdat (plans: B-8) and, for a warm start, finidat. -->
@@ -49,5 +56,13 @@
     <alias>IERA5KELM</alias>
     <lname>2000_DATM%ERA5_KELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
+
+  <entries>
+    <entry id="RUN_STARTDATE">
+      <values>
+        <value compset="20TR_">1850-01-01</value>
+      </values>
+    </entry>
+  </entries>
 
 </compsets>

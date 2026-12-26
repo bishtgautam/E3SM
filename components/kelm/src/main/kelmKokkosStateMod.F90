@@ -78,10 +78,11 @@ module kelmKokkosStateMod
                                forc_tbot, forc_lwrad, forc_rainc, forc_rainl, &
                                forc_snowc, forc_snowl, &
                                forc_swvdr, forc_swndr, forc_swvdf, forc_swndf, &
-                               forc_aer, nforcaer
+                               forc_aer, nforcaer, forc_co2
   use kelm_mod       , only : kELMType, KELM_SUCCESS, &
                                kELMSetUseTopSolarRad, &
                                kELMSetUseFinetopRad, kELMTopographicEffectsOnRadiation, &
+                               kELMSetCellCO2, &
                                kELMSetUseModifiedInfil, &
                                kELMSetPatchColumn, &
                                kELMSetElai, kELMSetEsai, kELMSetHtop, &
@@ -1766,6 +1767,11 @@ contains
        call cell_set_2d(elm, 'cell:forc_solai', rsol)
     end if
     call cell_set_2d(elm, 'cell:forc_aer', forc_aer(1:ncell, :))
+    ! CO2 from the coupler (kelm_co2_type = 'diagnostic'); else kelm_co2_ppmv.
+    if (associated(forc_co2)) then
+       call kELMSetCellCO2(elm, forc_co2(1:ncell), ierr)
+       call check(ierr, subname, 'SetCellCO2')
+    end if
 
     ! ---- static geometry, once ----
     call kelm_kokkos_push_latlon(elm, lat, lon, logunit)

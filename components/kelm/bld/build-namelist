@@ -336,6 +336,14 @@ if ($LND_GRID eq "null") {
         add_default($nl, 'kelm_co2_ppmv');
     }
 
+    # Where CO2 comes from: KELM_CO2_TYPE (ELM's ELM_CO2_TYPE), diagnostic for
+    # the 20TR compsets. Written only when it is not the Fortran default, so
+    # older executables still read the lnd_in of a constant-CO2 case.
+    my $co2_type = $xmlvars{'KELM_CO2_TYPE'};
+    if (defined $co2_type && $co2_type ne '' && $co2_type ne 'constant') {
+        add_default($nl, 'kelm_co2_type', 'val'=>$co2_type);
+    }
+
     # BGC mode (kelm_use_bgc in user_nl_kelm): ELM's inputs for its
     # CNPRDCTCBC configuration -- the clm_params ELM reads there, the
     # RD soil-order file, and its four BGC forcing streams (lnd_in groups
