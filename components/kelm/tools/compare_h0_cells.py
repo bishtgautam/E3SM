@@ -5,8 +5,10 @@ compare_h0.py reads one value per field (the 1x1 twins). Multi-cell twins on
 a global grid with a land mask (top4, nhcell4) need this one: ELM writes its
 h0 either on the full (lat, lon) grid, fill outside the active cells, or --
 with hist_dov2xy = .false., hist_type1d_pertape = 'GRID', which the top4 twin
-uses to keep files small -- as a 1-D `gridcell` vector. kELM writes a compact
-`lndgrid`. Cells are matched by their lat/lon.
+uses to keep files small -- as a 1-D `gridcell` vector, or, on an unstructured
+grid (ne4pg2), over the whole `lndgrid`, fill at inactive cells. kELM writes a
+compact `lndgrid`. Cells are matched by their lat/lon. With --levels,
+multi-level fields are compared too, scaled by the cell's peak over all levels.
 
 Error is scaled by the field's annual peak IN THAT CELL (as compare_h0.py
 does per field), so a field is only as good as its worst cell.
@@ -31,6 +33,7 @@ from collections import defaultdict
 import netCDF4
 import numpy as np
 
+LEVELS = False
 CONSERVATION = {"ERRH2O", "ERRSEB", "ERRSOL", "ERRSOI", "ERRH2OSNO"}
 SKIP = {"time", "time_bounds", "lon", "lat", "area", "mcdate", "mcsec",
         "mdcur", "mscur", "nstep", "date_written", "time_written", "levgrnd",
@@ -41,7 +44,7 @@ SKIP = {"time", "time_bounds", "lon", "lat", "area", "mcdate", "mcsec",
 def read_elm(path, cells):
     """{field: array(ncell)} for ELM's single-level fields, gridded or 1-D.
 
-    `cells` holds (j, i) on a gridded tape, gridcell indices on a 1-D one."""
+    `cells` holds (j, i) on a gridded tape, indices on a 1-D one."""
     out = {}
     with netCDF4.Dataset(path) as f:
         for name, v in f.variables.items():
@@ -50,9 +53,11 @@ def read_elm(path, cells):
             if v.dimensions == ("time", "lat", "lon"):
                 a = np.ma.filled(v[0], np.nan)
                 out[name] = np.array([a[j, i] for j, i in cells])
-            elif v.dimensions == ("time", "gridcell"):
-                a = np.ma.filled(v[0], np.nan)
-                out[name] = a[np.array(cells)]
+            elif v.dimensions in (("time", "gridcell"), ("time", "lndgrid")) \
+                    or (LEVELS and v.ndim == 3 and v.dimensions[0] == "time"
+                        and v.dimensions[2] == "lndgrid"):
+                a = np.ma.filled(v[0].astype(float), np.nan)
+                out[name] = a[..., np.array(cells)]
     return out
 
 
@@ -60,19 +65,23 @@ def read_kelm(path, order):
     out = {}
     with netCDF4.Dataset(path) as f:
         for name, v in f.variables.items():
-            if name in SKIP or v.dimensions != ("time", "lndgrid"):
+            if name in SKIP or v.dimensions[:1] != ("time",) \
+                    or v.dimensions[-1] != "lndgrid" or v.ndim > (3 if LEVELS else 2):
                 continue
-            a = np.ma.filled(v[0], np.nan)
-            out[name] = a[order]
+            a = np.ma.filled(v[0].astype(float), np.nan)
+            out[name] = a[..., order]
     return out
 
 
 def cell_map(kelm_file, elm_file):
     """ELM (j, i) and kELM lndgrid index of each kELM cell, by lat/lon."""
     with netCDF4.Dataset(elm_file) as e:
-        one_d = "grid1d_lat" in e.variables
+        unstructured = e["lat"].dimensions == ("lndgrid",) if "lat" in e.variables else False
+        one_d = "grid1d_lat" in e.variables or unstructured
         if one_d:
-            glat, glon = e["grid1d_lat"][:], e["grid1d_lon"][:] % 360.0
+            a, b = ("lat", "lon") if unstructured else ("grid1d_lat", "grid1d_lon")
+            glat = np.ma.filled(e[a][:].astype(float), 1e36)
+            glon = np.ma.filled(e[b][:].astype(float), 1e36) % 360.0
         else:
             elat, elon = e["lat"][:], e["lon"][:]
     with netCDF4.Dataset(kelm_file) as k:
@@ -81,7 +90,10 @@ def cell_map(kelm_file, elm_file):
     for n in range(len(klat)):
         lon = klon[n] % 360.0
         if one_d:
-            g = int(np.argmin(np.abs(glat - klat[n]) + np.abs(glon - lon)))
+            d = np.abs(glat - klat[n]) + np.abs(glon - lon)
+            g = int(np.argmin(d))
+            if d[g] > 1e-3:
+                raise SystemExit(f"no ELM cell at {klat[n]}N {klon[n]}E")
             cells.append(g)
         else:
             j = int(np.argmin(np.abs(elat - klat[n])))
@@ -107,7 +119,10 @@ def main():
     ap.add_argument("--rtol", type=float, default=1e-3)
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--fields", default="", help="comma-separated: print month by month")
+    ap.add_argument("--levels", action="store_true", help="multi-level fields too")
     a = ap.parse_args()
+    global LEVELS
+    LEVELS = a.levels
 
     k0 = sorted(glob.glob(a.kelm))[0]
     e0 = sorted(glob.glob(a.elm))[0]
@@ -119,13 +134,14 @@ def main():
         K = [{f: K[m][f] - KB[m][f] for f in K[m] if f in KB[m]} for m in range(n)]
         E = [{f: E[m][f] - EB[m][f] for f in E[m] if f in EB[m]} for m in range(n)]
     n = min(len(K), len(E))
-    print(f"comparing {n} months, {len(cells)} cells: " + "; ".join(labels))
+    shown = labels if len(labels) <= 20 else labels[:3] + ["..."]
+    print(f"comparing {n} months, {len(cells)} cells: " + "; ".join(shown))
     if a.base:
         print("mode: RESPONSE (run - base), kELM vs ELM")
     print()
 
     fields = sorted(set.intersection(*[set(K[m]) & set(E[m]) for m in range(n)]))
-    worst = {}
+    worst, mismatch = {}, {}
     mag = defaultdict(float)
     for f in fields:
         x = np.array([K[m][f] for m in range(n)])   # (month, cell)
@@ -133,17 +149,34 @@ def main():
         if f in CONSERVATION:
             mag[f] = np.nanmax(np.abs(x)) if np.isfinite(x).any() else 0.0
             continue
+        if x.shape != e.shape:
+            print(f"{f}: shapes differ, kELM {x.shape} ELM {e.shape}: not compared")
+            continue
         both = np.isfinite(x) & np.isfinite(e)
+        if (np.isfinite(x) != np.isfinite(e)).any():
+            mismatch[f] = (int((np.isfinite(x) & ~np.isfinite(e)).sum()),
+                           int((~np.isfinite(x) & np.isfinite(e)).sum()))
         if not both.any():
             continue
-        scale = np.nanmax(np.where(both, np.abs(e), np.nan), axis=0)   # per cell
+        scale = np.max(np.where(both, np.abs(e), 0.0), axis=tuple(range(x.ndim - 1)))   # per cell
         scale = np.where(scale > 0, scale, 1e-30)
-        r = np.where(both, np.abs(x - e) / scale, 0.0)
-        m, c = np.unravel_index(int(np.argmax(r)), r.shape)
-        worst[f] = (float(r[m, c]), m + 1, c, e[m, c], x[m, c])
+        r = np.where(both, np.abs(np.where(both, x, 0) - np.where(both, e, 0)) / scale, 0.0)
+        ix = np.unravel_index(int(np.argmax(r)), r.shape)
+        gmax = np.abs(np.where(both, e, 0.0)).max()
+        amax = np.abs(np.where(both, x, 0) - np.where(both, e, 0)).max()
+        worst[f] = (float(r[ix]), ix[0] + 1, ix[-1], e[ix], x[ix],
+                    amax / gmax if gmax > 0 else (0.0 if amax == 0 else np.inf))
 
     good = [f for f, w in worst.items() if w[0] < a.rtol]
     print(f"fields under {a.rtol:g} (scaled, every month, every cell): {len(good)} of {len(worst)}\n")
+    print("same, scaled by the field's largest value over all cells: " + ", ".join(
+        f"<={t:g}: {sum(w[5] <= t for w in worst.values())}"
+        for t in (0, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2)) + "\n")
+    if mismatch:
+        print("missing in one model only (kELM-only values, ELM-only values):")
+        for f, (p, q) in sorted(mismatch.items()):
+            print(f"  {f:<16} {p} {q}")
+        print()
     if mag:
         print("conservation fields, worst kELM magnitude (want ~0):")
         for f in sorted(mag):
@@ -151,14 +184,16 @@ def main():
         print()
     print(f"worst {a.top} fields, error / that cell's annual peak:")
     print(f"  {'field':<16}{'err/scale':>10}  {'mon':>3}  {'cell':<18}"
-          f"{'ELM':>13}{'kELM':>13}{'kELM-ELM':>13}{'rel diff':>11}")
-    for f, (r, m, c, ev, xv) in sorted(worst.items(), key=lambda kv: -kv[1][0])[:a.top]:
+          f"{'ELM':>13}{'kELM':>13}{'kELM-ELM':>13}{'rel diff':>11}{'err/field max':>15}")
+    for f, (r, m, c, ev, xv, g) in sorted(worst.items(), key=lambda kv: -kv[1][0])[:a.top]:
         print(f"  {f:<16}{r:>10.3e}  {m:>3d}  {labels[c]:<18}"
-              f"{ev:>13.5g}{xv:>13.5g}{xv - ev:>13.4e}{reldiff(xv, ev):>11}")
+              f"{ev:>13.5g}{xv:>13.5g}{xv - ev:>13.4e}{reldiff(xv, ev):>11}{g:>15.3e}")
 
     for f in [s for s in a.fields.split(",") if s]:
         if f not in fields:
             print(f"\n{f}: not present"); continue
+        if K[0][f].ndim > 1:
+            print(f"\n{f}: multi-level, no monthly table"); continue
         print(f"\n{f} by month" + (" (response: run - base)" if a.base else "")
               + "; rel diff = (kELM - ELM) / |ELM|")
         for c in range(len(cells)):
