@@ -67,8 +67,8 @@
     <type>integer</type>
     <category>jelm</category>
     <group>jelm_inparm</group>
-    <desc>Steps between history records of instantaneous values; 0 for none.</desc>
-    <values><value>1</value></values>
+    <desc>Steps between history records if hist_monthly is .false.; 0 for none.</desc>
+    <values><value>48</value></values>
   </entry>
 
   <entry id="hist_monthly">
@@ -76,26 +76,45 @@
     <category>jelm</category>
     <group>jelm_inparm</group>
     <desc>History of monthly means, one file per month, in place of records every hist_nsteps.</desc>
+    <values><value>.true.</value></values>
+  </entry>
+
+  <entry id="hist_by_land">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>.false. for the history fields that ELM writes by default, by grid cell, with ELM's
+      names, units and averaging. They are always means. .true. for jELM's own fields by kind of
+      land and patch; with BGC there are only these.</desc>
     <values>
       <value>.false.</value>
       <value bgc="on">.true.</value>
     </values>
   </entry>
 
+  <entry id="hist_ndens">
+    <type>integer</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>1 for double and 2 for single precision, if hist_by_land is .false.</desc>
+    <values><value>2</value></values>
+  </entry>
+
   <entry id="hist_means">
     <type>logical</type>
     <category>jelm</category>
     <group>jelm_inparm</group>
-    <desc>History of means over each hist_nsteps, in place of instantaneous values. Step 0 is a
-      record of its own, as in ELM.</desc>
+    <desc>With hist_by_land, history of means over each hist_nsteps, in place of instantaneous
+      values. Step 0 is a record of its own, as in ELM.</desc>
     <values><value>.false.</value></values>
   </entry>
 
   <entry id="hist_fields">
-    <type>char(200)</type>
+    <type>char(300)</type>
     <category>jelm</category>
     <group>jelm_inparm</group>
-    <desc>Fields to write to history, by their names in the file; all if empty.</desc>
+    <desc>Fields to write to history, by their names in the file; all if empty. Without
+      hist_by_land, names that begin with + are written besides the default ones.</desc>
     <values><value></value></values>
   </entry>
 

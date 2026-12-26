@@ -37,7 +37,7 @@ module jelmMod
   integer :: ncell_all = 0             ! land cells of all ranks
   integer, allocatable :: counts(:), starts(:)
   integer :: npatch, nrestart, nhistory  ! patches by cell, and values by cell
-  integer :: hist_nsteps = 1
+  integer :: hist_nsteps = 48
   logical :: hist_monthly = .false.
   logical , public :: use_bgc = .false.  ! carbon and nutrient cycles
   character(len=CL) :: case_name
@@ -60,18 +60,21 @@ contains
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
     logical            :: use_finetop_rad, use_top_solar_rad
-    logical            :: hist_means
-    character(len=32)  :: hist_fields(200)
-    character(len=64)  :: numbers(10)
-    integer :: unit, ierr, mine, spinup_state, n
+    logical            :: hist_means, hist_by_land
+    character(len=32)  :: hist_fields(300)
+    character(len=64)  :: numbers(11)
+    integer :: unit, ierr, mine, spinup_state, hist_ndens, n
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, hist_monthly, hist_means, hist_fields, use_finetop_rad, use_top_solar_rad, &
+         co2_ppmv, hist_nsteps, hist_monthly, hist_by_land, hist_means, hist_fields, hist_ndens, &
+         use_finetop_rad, use_top_solar_rad, &
          use_bgc, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
 
     case_name = case
     use_finetop_rad = .false.
     use_top_solar_rad = .false.
     hist_means = .false.
+    hist_by_land = .false.
+    hist_ndens = 2
     hist_fields = ' '
     fsoilordercon = ' '
     finidat = ' '
@@ -88,6 +91,8 @@ contains
 
     if (use_finetop_rad .and. use_top_solar_rad) call shr_sys_abort( &
          'jELM: use_finetop_rad and use_top_solar_rad cannot both be true')
+    if (use_bgc .and. .not. hist_by_land) call shr_sys_abort( &
+         'jELM: use_bgc needs hist_by_land = .true.')
     if (use_bgc .and. use_finetop_rad) call shr_sys_abort( &
          'jELM: use_bgc does not work with use_finetop_rad yet')
 
@@ -115,7 +120,9 @@ contains
     write(numbers(8),'(i0)') merge(1, 0, use_bgc)
     write(numbers(9),'(i0)') spinup_state
     write(numbers(10),'(i0)') merge(1, 0, hist_monthly)
+    write(numbers(11),'(i0)') hist_ndens
     options = 'case_name='//trim(case)//new_line('a')// &
+         'fatmlndfrc='//trim(fatmlndfrc)//new_line('a')// &
          'fsurdat='//trim(fsurdat)//new_line('a')// &
          'paramfile='//trim(paramfile)//new_line('a')// &
          'fsnowoptics='//trim(fsnowoptics)//new_line('a')// &
@@ -133,6 +140,8 @@ contains
          'hist_monthly='//trim(numbers(10))//new_line('a')// &
          'finidat='//trim(finidat)//new_line('a')// &
          'hist_means='//merge('1', '0', hist_means)//new_line('a')// &
+         'hist_by_land='//merge('1', '0', hist_by_land)//new_line('a')// &
+         'hist_ndens='//trim(numbers(11))//new_line('a')// &
          'hist_fields='
     do n = 1, size(hist_fields)
        if (hist_fields(n) == ' ') cycle
