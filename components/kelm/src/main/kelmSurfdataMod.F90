@@ -225,6 +225,8 @@ module kelmSurfdataMod
   public :: kelm_read_surfdata_bgc
   public :: kelm_surfdata_clean
   public :: kelm_read_surfdata_crop
+  public :: kelm_read_landuse_years
+  public :: kelm_read_landuse_pft
 
 contains
 
@@ -923,6 +925,82 @@ contains
     end if
 
   end subroutine kelm_read_surfdata_crop
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_read_landuse_years(iulog, fname, gsize, years)
+    !
+    ! !DESCRIPTION:
+    ! Transient land use: the YEAR of every time on flanduse_timeseries, after
+    ! checking the file's grid and PFTs against the surface dataset's.
+    ! After kelm_read_surfdata, whose grid convention this reuses.
+    ! ELM: dynFileMod :: constructor, dynpft_init
+    !
+    implicit none
+    integer             , intent(in)  :: iulog
+    character(len=*)    , intent(in)  :: fname
+    integer             , intent(in)  :: gsize
+    integer, allocatable, intent(out) :: years(:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status, ngrid, varid, ntime
+    character(len=*), parameter :: subname = 'kelm_read_landuse_years'
+
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    if (structured) then
+       ngrid = get_dimlen(ncid, fname, 'lsmlon') * get_dimlen(ncid, fname, 'lsmlat')
+    else
+       ngrid = get_dimlen(ncid, fname, 'gridcell')
+    end if
+    if (ngrid /= gsize) call shr_sys_abort(subname//' ERROR: the grid of '//trim(fname)// &
+         ' does not match the domain')
+    if (get_dimlen(ncid, fname, 'natpft') /= natpft) &
+         call shr_sys_abort(subname//' ERROR: natpft of '//trim(fname)//' does not match fsurdat')
+    ntime = get_dimlen(ncid, fname, 'time')
+    allocate(years(ntime))
+    status = pio_inq_varid(ncid, 'YEAR', varid)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: no YEAR on '//trim(fname))
+    status = pio_get_var(ncid, varid, years)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot read YEAR from '//trim(fname))
+    call pio_closefile(ncid)
+    if (masterproc) then
+       write(iulog,*) subname,': ',trim(fname),' holds ',ntime,' years, ',years(1),' to ',years(ntime)
+    end if
+
+  end subroutine kelm_read_landuse_years
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_read_landuse_pft(fname, gsize, cell_ids, nt, pct)
+    !
+    ! !DESCRIPTION:
+    ! PCT_NAT_PFT (cell, pft) at time nt of flanduse_timeseries, as stored.
+    !
+    implicit none
+    character(len=*), intent(in)  :: fname
+    integer         , intent(in)  :: gsize, nt
+    integer         , intent(in)  :: cell_ids(:)
+    real(r8)        , intent(out) :: pct(:,:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status
+    real(r8), allocatable :: buf(:)
+    character(len=*), parameter :: subname = 'kelm_read_landuse_pft'
+
+    ! Perf mode repeats cells, which a decomposed read cannot do.
+    if (.not. decomposed) call shr_sys_abort(subname//' ERROR: transient land use is not '// &
+         'supported in perf mode')
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    if (.not. slowest_dim_is_time(ncid, fname, 'PCT_NAT_PFT')) &
+         call shr_sys_abort(subname//' ERROR: PCT_NAT_PFT has no time dimension on '//trim(fname))
+    allocate(buf(size(cell_ids)*natpft))
+    call read_darray_real(ncid, fname, 'PCT_NAT_PFT', gsize, (/natpft/), cell_ids, buf, frame=nt)
+    pct = reshape(buf, (/size(cell_ids), natpft/))
+    deallocate(buf)
+    call free_iodescs()
+    call pio_closefile(ncid)
+
+  end subroutine kelm_read_landuse_pft
 
   !-----------------------------------------------------------------------
   subroutine read_gc_real2d_opt(iulog, ncid, fname, varname, ngrid, nsecond, cell_ids, out)

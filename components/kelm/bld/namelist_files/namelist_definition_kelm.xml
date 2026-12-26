@@ -29,6 +29,21 @@ center coordinates, cell areas, mask and land fraction from this file, and
 hands them to the coupler as the land domain.
 </entry>
 
+<entry id="flanduse_timeseries"
+       type="char*256"
+       category="kelm"
+       input_pathname="abs"
+       group="kelm_inparm"
+       valid_values="" >
+Default: ' ' (fixed land use, fsurdat's)
+Full pathname of the transient land use file, as ELM's flanduse_timeseries:
+PCT_NAT_PFT for every YEAR, on fsurdat's grid. The natural PFT weights are
+interpolated to the date every step; the landunit weights stay fsurdat's.
+SP mode only (not with kelm_use_bgc, kelm_use_crop or use_single_pft).
+No default, like fsurdat: set it in user_nl_kelm for a 20TR compset. Use the
+file made with the surface dataset.
+</entry>
+
 <entry id="fsurdat"
        type="char*256"
        category="kelm"

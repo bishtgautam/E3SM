@@ -99,6 +99,11 @@ module kelmSubgridMod
   ! physics is the same). .false.: all natpft patches, as ELM.
   logical, public :: use_single_pft = .false.
 
+  ! Transient land use (flanduse_timeseries, kelmDynPftMod): the natural
+  ! patches' patch_wtcol is the init date's, then refreshed for history only;
+  ! the weights in force are the library's.
+  logical, public :: transient_pft = .false.
+
   ! ELM's create_crop_landunit (= use_crop in kELM), and kELM's switch to
   ! leave out zero-weight crop columns (crop plan §2.2). Set by kelmMod.
   logical, public :: create_crop_landunit = .false.

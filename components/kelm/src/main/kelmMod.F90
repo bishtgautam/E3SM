@@ -33,10 +33,12 @@ module kelmMod
                                num_patches, lun_itype, col_landunit, &
                                istsoil, isturb_tbd, isturb_hd, isturb_md, &
                                num_landunits_global, num_columns_global, &
-                               num_patches_global, run_zero_weight_urban, use_single_pft, &
+                               num_patches_global, run_zero_weight_urban, use_single_pft, transient_pft, &
                                create_crop_landunit, crop_skip_zero_weight, &
                                sg_cft_lb => cft_lb, sg_cft_ub => cft_ub
   use kelmCropMod        , only : kelm_crop_weights_init, kelm_crop_clean
+  use kelmDynPftMod      , only : kelm_dynpft_init, kelm_dynpft_push, kelm_dynpft_advance, &
+                                  kelm_dynpft_clean
   use kelmSurfaceStateMod, only : kelm_surface_state_init, &
                                    kelm_surface_state_clean
   use kelmFilterMod      , only : kelm_build_filters, kelm_filters_clean
@@ -208,6 +210,8 @@ module kelmMod
   ! 'prognostic' is not supported.
   character(len=16), public :: kelm_co2_type = 'constant'
   character(len=256), public :: fsurdat    = ' '
+  ! Transient land use: ELM's yearly PCT_NAT_PFT file; blank keeps fsurdat's.
+  character(len=256), public :: flanduse_timeseries = ' '
   ! SNICAR lookup tables. Both must be set for SNICAR to run; leave either
   ! blank and snow albedo stays at the cold-start 0.6 constant, which is
   ! exactly how kELM behaved before SNICAR was ported.
@@ -373,7 +377,7 @@ contains
     logical            :: lexist
     character(len=*), parameter :: subname = '(kelm_read_namelist) '
 
-    namelist /kelm_inparm/ do_kelm, fatmlndfrc, fsurdat, &
+    namelist /kelm_inparm/ do_kelm, fatmlndfrc, fsurdat, flanduse_timeseries, &
                             kelm_check_boundary, kelm_check_soft_fail, &
                             kelm_stage2_snapshot, fparamfile, kelm_do_albedo, &
                             kelm_stomata_closed, kelm_do_photosynthesis, &
@@ -391,6 +395,7 @@ contains
     do_kelm   = .true.
     fatmlndfrc = ' '
     fsurdat    = ' '
+    flanduse_timeseries = ' '
     fsnowoptics = ' '
     fsnowaging  = ' '
     finidat     = ' '
@@ -461,6 +466,7 @@ contains
     call mpi_bcast (do_kelm  , 1                , MPI_LOGICAL  , 0, mpicom_lnd, ier)
     call mpi_bcast (fatmlndfrc, len(fatmlndfrc)  , MPI_CHARACTER, 0, mpicom_lnd, ier)
     call mpi_bcast (fsurdat   , len(fsurdat)     , MPI_CHARACTER, 0, mpicom_lnd, ier)
+    call mpi_bcast (flanduse_timeseries, len(flanduse_timeseries), MPI_CHARACTER, 0, mpicom_lnd, ier)
     call mpi_bcast (fsnowoptics, len(fsnowoptics) , MPI_CHARACTER, 0, mpicom_lnd, ier)
     call mpi_bcast (fsnowaging , len(fsnowaging)  , MPI_CHARACTER, 0, mpicom_lnd, ier)
     call mpi_bcast (finidat    , len(finidat)     , MPI_CHARACTER, 0, mpicom_lnd, ier)
@@ -525,6 +531,13 @@ contains
        if (use_single_pft) &
           call shr_sys_abort(subname//' ERROR: kelm_use_bgc does not support use_single_pft')
     end if
+    if (len_trim(flanduse_timeseries) > 0) then
+       if (len_trim(fsurdat) == 0) &
+          call shr_sys_abort(subname//' ERROR: flanduse_timeseries needs fsurdat')
+       if (kelm_use_bgc .or. kelm_use_crop .or. use_single_pft) &
+          call shr_sys_abort(subname//' ERROR: flanduse_timeseries is supported in SP mode only, '// &
+               'without kelm_use_bgc, kelm_use_crop or use_single_pft')
+    end if
     if (use_top_solar_rad .and. use_finetop_rad) then
        call shr_sys_abort(subname//' ERROR: use_finetop_rad and use_top_solar_rad '// &
             'cannot both be true (as in ELM)')
@@ -536,6 +549,7 @@ contains
        write(logunit,*) '   do_kelm   = ', do_kelm
        write(logunit,*) '   fatmlndfrc = ', trim(fatmlndfrc)
        write(logunit,*) '   fsurdat    = ', trim(fsurdat)
+       write(logunit,*) '   flanduse_timeseries = ', trim(flanduse_timeseries)
        write(logunit,*) '   kelm_check_boundary  = ', kelm_check_boundary
        write(logunit,*) '   kelm_stage2_snapshot = ', kelm_stage2_snapshot
        write(logunit,*) '   kelm_check_soft_fail = ', kelm_check_soft_fail
@@ -578,7 +592,7 @@ contains
   end subroutine kelm_read_namelist
 
   !-----------------------------------------------------------------------
-  subroutine kelm_init(logunit, hist_year, month, day)
+  subroutine kelm_init(logunit, hist_year, month, day, tod)
     !
     ! !DESCRIPTION:
     ! Initialize kELM: read the land domain and build the round-robin
@@ -587,6 +601,7 @@ contains
     implicit none
     !
     integer, intent(in) :: logunit, hist_year, month, day
+    integer, intent(in), optional :: tod       ! seconds of the day; transient land use needs it
     !
     integer :: i, n, k
     integer :: num_cells_grid                  ! ni*nj, including non-land cells
@@ -749,6 +764,11 @@ contains
        if (kelm_use_crop) then
           call kelm_report_crop_subgrid(logunit)
        end if
+       if (len_trim(flanduse_timeseries) > 0) then
+          if (.not. present(tod)) call shr_sys_abort(subname//' ERROR: transient land use needs tod')
+          call kelm_dynpft_init(logunit, flanduse_timeseries, num_cells_grid, &
+                                natural_id_cells_owned, hist_year, month, day, tod)
+       end if
        ! ELM's subgrid summary (decompInitMod.F90), for the lines kELM has:
        ! no topounits, cohorts, clumps or per-level gsMaps.
        if (masterproc) then
@@ -863,6 +883,7 @@ contains
        if (nfail_maps /= 0) then
           call shr_sys_abort(subname//' ERROR: packed map invariants violated')
        end if
+       if (transient_pft) call kelm_dynpft_push(kelm_state)
 
        if (kelm_use_crop) then
           ! The crop surface's packed maps against what kELMAllocateCrop was
@@ -1596,6 +1617,13 @@ contains
           call kelm_bgc_streams_advance(kelm_state, hist_year, hist_month, hist_day, hist_tod, &
                                         step_in%dayspyr, num_cells_owned, logunit)
        end if
+       if (transient_pft) then
+          if (.not. (present(hist_year) .and. present(hist_month) .and. &
+                     present(hist_day) .and. present(hist_tod))) then
+             call shr_sys_abort('(kelm_run) ERROR: transient land use needs the step date')
+          end if
+          call kelm_dynpft_advance(kelm_state, logunit, hist_year)
+       end if
        call kELMRunStep(kelm_state, step_in, ierr_rs)
        if (ierr_rs /= KELM_SUCCESS) then
           kfail = kELMRunStepFailedKernel(kelm_state)
@@ -1787,6 +1815,7 @@ contains
     call kelm_filters_clean()
     call kelm_subgrid_clean()
     call kelm_crop_clean()
+    call kelm_dynpft_clean()
     call kelm_pftvarcon_clean()
     call kelm_surfdata_clean()
 

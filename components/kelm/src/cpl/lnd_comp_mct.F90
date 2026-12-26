@@ -117,7 +117,7 @@ CONTAINS
     integer :: ierr_seed                      ! kELMSeedEflxLwradOutColdStart status
     integer :: shrloglev                      ! original log level
     integer :: mpicom_loc                     ! local mpi communicator
-    integer :: month, day, year
+    integer :: month, day, year, tod
     logical :: exists                         ! true if file exists
 
     character(*), parameter :: subName = "(lnd_init_mct) "
@@ -177,7 +177,7 @@ CONTAINS
 
     if (masterproc) call log_define_run(infodata)
 
-    call get_clock_date(EClock, month, day, year)
+    call get_clock_date(EClock, month, day, year, tod)
 
     ! History output filenames are casename-derived (casename.kelm.h0.*.nc),
     ! same as ELM's own h0 convention -- caseid was not read anywhere in
@@ -187,7 +187,7 @@ CONTAINS
     kelm_timers_on = .true.
 
     call kelm_t_start('kelm_init')
-    call kelm_init(logunit_lnd, year, month, day)
+    call kelm_init(logunit_lnd, year, month, day, tod)
     call kelm_t_stop('kelm_init')
 
     ! The C++ timers, inside the steps these Fortran timers cover. After
@@ -734,7 +734,7 @@ CONTAINS
 
   !===============================================================================
 
-  subroutine get_clock_date(EClock, month, day, year)
+  subroutine get_clock_date(EClock, month, day, year, tod)
 
     ! Extract the component clock date (used at initialization).
     !
@@ -743,7 +743,7 @@ CONTAINS
 
     type(ESMF_Clock), intent(inout) :: EClock
     integer, intent(out) :: month, day
-    integer, intent(out), optional :: year
+    integer, intent(out), optional :: year, tod
     type(ESMF_Time) :: current_time
     integer :: rc, yy, seconds
 
@@ -752,6 +752,7 @@ CONTAINS
     call ESMF_TimeGet(current_time, yy=yy, mm=month, dd=day, s=seconds, rc=rc)
     call chkrc(rc, 'lnd::get_clock_date: error return from ESMF_TimeGet')
     if (present(year)) year = yy
+    if (present(tod))  tod  = seconds
 
   end subroutine get_clock_date
 
