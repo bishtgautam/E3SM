@@ -59,7 +59,7 @@ module kelmMod
                                       kELMComputeSurfaceAlbedoUrban, &
                                       kELMComputeForcingDerived, kELMAllocateCells, kELMAllocateBgc, kELMSetNumPft, kELMAllocateCrop, kELMSetCropStepActive, &
                                       kELMHistoryRegisterCropFields, &
-                                      kELMGetBgcStepErrors
+                                      kELMGetBgcStepErrors, kELMGetBalanceError, KELM_ERR_BALANCE, KELM_NBALANCE
   use kelmSoilPropMod       , only : kelm_soil_prop_init, kelm_soil_prop_clean, &
                                       nlevtot, nlevgrnd
   use kelmPftconMod         , only : kelm_read_pftcon, kelm_pftcon_clean, pftcon_read
@@ -317,6 +317,10 @@ module kelmMod
   ! lnd_run_mct loops until the clock syncs and so runs nstep 0 AND 1 on
   ! the first coupling call.
   integer, private :: nstep = -1
+
+  ! Each balance error's largest value on this rank since the run started,
+  ! from nstep 3 on, where ELM's stop limits hold.
+  real(r8), private :: balance_max(KELM_NBALANCE) = 0.0_r8
   logical, private :: root_statics_pushed = .false.
   logical, private :: ghf_sb_pushed = .false.
   logical, private :: photosyn_statics_pushed = .false.
@@ -1625,6 +1629,8 @@ contains
           call kelm_dynpft_advance(kelm_state, logunit, hist_year)
        end if
        call kELMRunStep(kelm_state, step_in, ierr_rs)
+       if (ierr_rs == KELM_SUCCESS .or. ierr_rs == KELM_ERR_BALANCE) &
+            call report_balance_errors(logunit, nstep)
        if (ierr_rs /= KELM_SUCCESS) then
           kfail = kELMRunStepFailedKernel(kelm_state)
           if (kfail >= 1 .and. kfail <= NKERNEL) then
@@ -1781,6 +1787,7 @@ contains
     ! Per-kernel water budget, if KELM_WBAL was set in the environment.
     ! Before teardown: it reads state the destroy below releases.
     call kelm_wbal_report(iulog)
+    call report_largest_balance_errors(iulog)
 
     !-----------------------------------------------------------------------
     ! Tear down in reverse order of kelm_init: object first, then Kokkos.
@@ -1958,6 +1965,63 @@ contains
        end do
     end do
   end subroutine log_bgc_balance_terms
+
+  !-----------------------------------------------------------------------
+  subroutine report_balance_errors(logunit, nstep)
+    !
+    ! ELM: BalanceCheckMod :: ColWaterBalanceCheck, its warnings and, on an
+    ! error over the stop limit, its endrun with the terms.
+    !
+    implicit none
+    integer, intent(in) :: logunit, nstep
+    character(len=*), parameter :: what(KELM_NBALANCE) = [character(len=44) :: &
+         'water balance error', 'snow balance error', 'solar radiation balance error', &
+         'longwave energy balance error', 'surface flux energy balance error', 'soil balance error']
+    character(len=2400) :: text
+    character(len=300)  :: msg
+    real(r8) :: largest
+    integer  :: k, n, cell, ierr
+    logical  :: over
+
+    do k = 1, KELM_NBALANCE
+       call kELMGetBalanceError(kelm_state, k, largest, n, over, cell, text, ierr)
+       if (ierr /= KELM_SUCCESS) call shr_sys_abort('(kelm_run) ERROR: kELMGetBalanceError failed')
+       if (nstep > 2) balance_max(k) = max(balance_max(k), largest)
+       if (n == 0) cycle
+       ! ELM's solar, longwave and surface flux warnings start after nstep 2
+       if (k >= 3 .and. k <= 5 .and. nstep <= 2) cycle
+       if (.not. over) then
+          write(logunit,'(3a,i0,a,i0,a)') ' WARNING: ', trim(what(k)), ' nstep= ', nstep, ' (', n, &
+               ' columns or patches), the largest: '//text(1:index(text, new_line('a'))-1)
+          cycle
+       end if
+       write(msg,'(3a,es13.5,a,i0,a,i0,a,f8.3,a,f8.3)') '(kelm_run) ERROR: ', trim(what(k)), ' ', &
+            largest, ' over the stop limit, nstep ', nstep, ', cell ', &
+            natural_id_cells_owned(cell), ', lat ', cell_lat(cell), ', lon ', cell_lon(cell)
+       write(logunit,*) trim(msg)
+       write(logunit,'(a)') trim(text)
+       write(logunit,*) 'kelm model is stopping'
+       call shr_sys_flush(logunit)
+       call shr_sys_abort(trim(msg)//new_line('a')//trim(text))
+    end do
+  end subroutine report_balance_errors
+
+  !-----------------------------------------------------------------------
+  subroutine report_largest_balance_errors(logunit)
+    ! One log line per check at the end of the run, over all ranks.
+    implicit none
+    integer, intent(in) :: logunit
+    character(len=*), parameter :: name(KELM_NBALANCE) = [character(len=16) :: &
+         'errh2o mm', 'errh2osno mm', 'errsol W/m2', 'errlon W/m2', 'errseb W/m2', 'errsoi_col W/m2']
+    real(r8) :: top(KELM_NBALANCE)
+    integer  :: k, ier
+
+    call mpi_reduce(balance_max, top, KELM_NBALANCE, MPI_REAL8, MPI_MAX, 0, mpicom_lnd, ier)
+    if (.not. masterproc) return
+    do k = 1, KELM_NBALANCE
+       write(logunit,'(3a,es11.3)') ' (kelm_final) largest balance error of the run, ', name(k), ': ', top(k)
+    end do
+  end subroutine report_largest_balance_errors
 
   !-----------------------------------------------------------------------
   subroutine kelm_report_crop_subgrid(logunit)
