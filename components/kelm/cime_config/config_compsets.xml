@@ -34,6 +34,14 @@
     <lname>1850_DATM%QIA_KELM%CNPRDCTCBC_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- Transient, BGC: ELM's I20TRCNPRDCTCBC with SROF in place of MOSART.
+       Needs flanduse_timeseries, and a finidat whose patch weights are the
+       start year's; wood harvest and deforestation fire are on with it. -->
+  <compset>
+    <alias>I20TRKELMCNPRDCTCBC</alias>
+    <lname>20TR_DATM%QIA_KELM%CNPRDCTCBC_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <!-- Prognostic crop: ELM's CNPRDCTCBC-CROP (I1850GSWCNPCROP's physics) with
        Qian forcing and year-2000 inputs, the kELM twin of
        smallville_crop.sh (crop plan 2026-12-20). Irrigation with

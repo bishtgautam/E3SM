@@ -11,17 +11,22 @@ module kelmDynPftMod
   ! for the h1 tape's metadata.
   !
   ! Only natural PFT weights change, as in ELM without a transient crop
-  ! landunit; PCT_NATVEG and the other landunits are fixed. SP mode only.
+  ! landunit; PCT_NATVEG and the other landunits are fixed. With BGC the wood
+  ! harvest rates come from the same file (ELM: dynHarvestMod).
   !-----------------------------------------------------------------------
 
   use shr_kind_mod      , only : r8 => shr_kind_r8
   use shr_sys_mod       , only : shr_sys_abort, shr_sys_flush
   use kelmSpmdMod       , only : masterproc
-  use kelmSurfdataMod   , only : natpft, kelm_read_landuse_years, kelm_read_landuse_pft
+  use kelmSurfdataMod   , only : natpft, kelm_read_landuse_years, kelm_read_landuse_pft, &
+                                 kelm_read_landuse_harvest
   use kelmSubgridMod    , only : num_patches, patch_column, patch_itype, patch_wtcol, &
-                                 col_landunit, lun_itype, lun_gridcell, istsoil, transient_pft
-  use kelmKokkosStateMod, only : n_kokkos_patch, patch_of_kpatch
+                                 col_landunit, lun_itype, lun_gridcell, lun_wtgcell, istsoil, &
+                                 transient_pft
+  use kelmKokkosStateMod, only : n_kokkos_patch, patch_of_kpatch, &
+                                 n_kokkos_col, col_of_kcol
   use kelm_mod          , only : kELMType, KELM_SUCCESS, kELMSetDynPftSlices, &
+                                 kELMSetDynPftBgcForcing, &
                                  kELMInterpDynPftWeights, kELMGetDynPftWeights
 
   implicit none
@@ -40,6 +45,9 @@ module kelmDynPftMod
   integer , allocatable :: years(:)         ! ELM: dyn_time_info years
   integer               :: nt_lower = 0, nt_upper = 0
   real(r8), allocatable :: pct_lower(:,:), pct_upper(:,:)   ! (cell, pft), fractions
+  logical               :: use_bgc = .false.
+  integer               :: nt_harvest = -1  ! time of harvest_rate; 0 before the series, -1 not read
+  real(r8), allocatable :: harvest_rate(:)  ! (cell) [1/yr]
 
 contains
 
@@ -116,7 +124,40 @@ contains
   end subroutine read_slice
 
   !-----------------------------------------------------------------------
-  subroutine kelm_dynpft_init(logunit, file, ngrid, cells, year, month, day, tod)
+  integer function harvest_index(year)
+    !
+    ! The time whose rates apply during a model year: the file holds a year's
+    ! harvest under year + 1. 0 before the series (ELM: do_cn_harvest false);
+    ! the last time after it.
+    ! ELM: dynHarvestMod :: dynHarvest_interp_harvest_types
+    !
+    integer, intent(in) :: year
+    integer :: upper
+
+    if (year + 1 < years(1)) then
+       harvest_index = 0
+    else
+       call time_indices(year + 1, harvest_index, upper)
+    end if
+  end function harvest_index
+
+  !-----------------------------------------------------------------------
+  subroutine read_harvest(logunit, year)
+    integer, intent(in) :: logunit, year
+
+    nt_harvest = harvest_index(year)
+    if (nt_harvest == 0) then
+       harvest_rate = 0._r8
+       if (masterproc) write(logunit,*) '(kelm_dynpft) model year ', year, ': no wood harvest, before the series'
+    else
+       call kelm_read_landuse_harvest(fname, gsize, cell_ids, nt_harvest, harvest_rate)
+       if (masterproc) write(logunit,*) '(kelm_dynpft) model year ', year, ': wood harvest of ', years(nt_harvest)
+    end if
+    if (masterproc) call shr_sys_flush(logunit)
+  end subroutine read_harvest
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_dynpft_init(logunit, file, ngrid, cells, year, month, day, tod, bgc)
     !
     ! Read the slices for the clock at init (the start date, or a restart's
     ! date) and give patch_wtcol that date's weights, right after the subgrid
@@ -127,6 +168,7 @@ contains
     character(len=*), intent(in) :: file
     integer         , intent(in) :: cells(:)
     integer         , intent(in) :: year, month, day, tod
+    logical         , intent(in) :: bgc   ! BGC mode: wood harvest too
     integer  :: p, l, g, ierr
     real(r8) :: lo(1), up(1), w(1)
     real(r8) :: dmax
@@ -138,6 +180,11 @@ contains
     call kelm_read_landuse_years(logunit, fname, gsize, years)
     allocate(pct_lower(size(cells), natpft), pct_upper(size(cells), natpft))
     call read_slices(logunit, year)
+    use_bgc = bgc
+    if (use_bgc) then
+       allocate(harvest_rate(size(cells)))
+       call read_harvest(logunit, year)
+    end if
 
     dmax = 0._r8
     do p = 1, num_patches
@@ -172,7 +219,25 @@ contains
     end do
     call kELMSetDynPftSlices(elm, lo, up, ierr)
     if (ierr /= KELM_SUCCESS) call shr_sys_abort('(kelm_dynpft_push) ERROR: kELMSetDynPftSlices failed')
+    if (use_bgc) call push_bgc(elm)
   end subroutine kelm_dynpft_push
+
+  !-----------------------------------------------------------------------
+  subroutine push_bgc(elm)
+    ! ELM: col_pp%wtgcell of the natural column (its landunit's one column)
+    type(kELMType), intent(in) :: elm
+    real(r8), allocatable :: wt(:), hr(:)
+    integer :: kc, l, ierr
+
+    allocate(wt(n_kokkos_col), hr(n_kokkos_col))
+    do kc = 1, n_kokkos_col
+       l = col_landunit(col_of_kcol(kc))
+       wt(kc) = lun_wtgcell(l)
+       hr(kc) = harvest_rate(lun_gridcell(l))
+    end do
+    call kELMSetDynPftBgcForcing(elm, wt, hr, ierr)
+    if (ierr /= KELM_SUCCESS) call shr_sys_abort('(kelm_dynpft_push) ERROR: kELMSetDynPftBgcForcing failed')
+  end subroutine push_bgc
 
   !-----------------------------------------------------------------------
   subroutine kelm_dynpft_advance(elm, logunit, year)
@@ -184,6 +249,12 @@ contains
     integer       , intent(in) :: logunit, year
     integer :: lower, upper
 
+    if (use_bgc) then
+       if (harvest_index(year) /= nt_harvest) then
+          call read_harvest(logunit, year)
+          call push_bgc(elm)
+       end if
+    end if
     call time_indices(year, lower, upper)
     if (lower == nt_lower .and. upper == nt_upper) return
     call read_slices(logunit, year)
@@ -214,7 +285,8 @@ contains
   subroutine kelm_dynpft_clean()
     if (.not. transient_pft) return
     deallocate(cell_ids, years, pct_lower, pct_upper)
-    nt_lower = 0; nt_upper = 0
+    if (allocated(harvest_rate)) deallocate(harvest_rate)
+    nt_lower = 0; nt_upper = 0; nt_harvest = -1
     transient_pft = .false.
   end subroutine kelm_dynpft_clean
 

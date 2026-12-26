@@ -77,7 +77,7 @@ module kelmBgcParamsMod
 
   ! ELM's per-PFT names read straight from paramfile (pftconrd), each
   ! named as veg_vp has it.
-  integer, parameter :: n_pft_direct = 47
+  integer, parameter :: n_pft_direct = 51
   character(len=16), parameter :: pft_direct(n_pft_direct) = [character(len=16) :: &
        'froot_leaf', 'croot_stem', 'stem_leaf', 'flivewd', 'grperc', 'leafcn', 'frootcn', &
        'livewdcn', 'deadwdcn', 'leafcp', 'frootcp', 'livewdcp', 'deadwdcp', 'grpnow', 'fcur', &
@@ -85,7 +85,7 @@ module kelmBgcParamsMod
        'lflitcn', 'lflitcp', 'lf_flab', 'lf_fcel', 'lf_flig', 'fr_flab', 'fr_fcel', 'fr_flig', &
        'crop', 'fsr_pft', 'fd_pft', 'cc_leaf', 'cc_lstem', 'cc_dstem', 'cc_other', 'fm_leaf', &
        'fm_lstem', 'fm_lroot', 'fm_root', 'fm_droot', 'fm_other', 'slatop', 'dsladlai', 'z0mr', &
-       'displar']
+       'displar', 'pconv', 'pprod10', 'pprod100', 'pprodharv10']
 
   integer :: dump_unit = 0
   logical :: dumping = .false.   ! newunit= units are negative, so a flag, not a unit test
