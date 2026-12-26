@@ -32,12 +32,9 @@ def buildnml(case, caseroot, compname):
     kelm_namelist_opts = case.get_value("KELM_NAMELIST_OPTS")
     comp_interface      = case.get_value("COMP_INTERFACE")
 
-    # kelm only ships an MCT coupling layer (src/cpl/lnd_comp_mct.F90). Fail here
-    # with a clear message rather than at link time under the moab driver, which
-    # would also expect kelm to register a MOAB app.
-    expect(comp_interface == "mct",
-           "COMP_INTERFACE = {} but kelm currently provides only an MCT coupling "
-           "layer. Recreate the case with: create_newcase ... --driver mct"
+    # src/cpl/lnd_comp_mct.F90 serves both drivers.
+    expect(comp_interface in ("mct", "moab"),
+           "COMP_INTERFACE = {} but kelm supports only the mct and moab drivers"
            .format(comp_interface))
 
     # Multi-instance is not supported yet -- see plans/active for the roadmap.

@@ -2,7 +2,12 @@ module lnd_comp_mct
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! MCT coupling layer for kELM.
+  ! Coupling layer for kELM, for driver-mct and (HAVE_MOAB) driver-moab.
+  !
+  ! Under driver-moab the coupler exchanges fields through tags on a MOAB point
+  ! cloud of the owned land cells (init_moab_land), as ELM's lnd_comp_mct does;
+  ! the MCT gsMap, domain and attribute vectors are still built, but the vectors
+  ! carry no data: they give the field indices and the BGC streams' grid.
   !
   ! Structured after components/rdycore/src/cpl/rof_comp_mct.F90. kELM presents
   ! itself to the coupler as a present, prognostic land model: it registers a
@@ -42,6 +47,13 @@ module lnd_comp_mct
   use kelmLndExportMod, only : kelm_lnd_export_init, kelm_kokkos_pull_lnd2atm, kelm_lnd_export
   use kelm_mod        , only : kELMSeedEflxLwradOutColdStart
   use shr_const_mod   , only : SHR_CONST_STEBOL
+#ifdef HAVE_MOAB
+  use kelmMod         , only : fatmlndfrc
+  use shr_kind_mod    , only : CXX=>SHR_KIND_CXX
+  use shr_const_mod   , only : SHR_CONST_PI
+  use seq_comm_mct    , only : mlnid              ! MOAB app id of the land component
+  use iso_c_binding   , only : C_NULL_CHAR
+#endif
 
   !
   ! !PUBLIC TYPES:
@@ -79,6 +91,9 @@ module lnd_comp_mct
   private :: get_step_size, get_clock_date
   private :: log_define_run, log_time_manager
   private :: chkrc
+#ifdef HAVE_MOAB
+  private :: init_moab_land, moab_import, moab_export, chkmoab
+#endif
 
   !--------------------------------------------------------------------------
   ! Private module data
@@ -86,6 +101,14 @@ module lnd_comp_mct
 
   integer :: lsize                          ! number of cells owned by this rank
   integer :: logunit_lnd = 6                ! "stdout" log file unit number
+
+#ifdef HAVE_MOAB
+  integer, parameter :: MB_VERTEX = 0       ! iMOAB entity type: the cells are points
+  integer, parameter :: MB_DENSE_INT = 0, MB_DENSE_DOUBLE = 1   ! iMOAB tag types
+  ! The coupler's fields in kELM's (field, cell) order. MOAB's tags are
+  ! (cell, field): moab_import and moab_export transpose.
+  real(r8), allocatable, private :: x2l_lm(:,:), l2x_lm(:,:)
+#endif
 
   character(*), parameter :: F00 = "('(lnd_comp_mct) ',8a)"
 
@@ -236,6 +259,9 @@ CONTAINS
     call lnd_SetgsMap_mct( gsMap_lnd )
 
     call lnd_domain_mct( lsize, gsMap_lnd, dom_l )
+#ifdef HAVE_MOAB
+    call init_moab_land()
+#endif
 
     ! BGC mode (B7d): ELM's four BGC forcing streams, on the coupler's land
     ! gsMap and domain. ELM's BGC assumes 365-day years (get_days_per_year
@@ -262,6 +288,12 @@ CONTAINS
     call mct_aVect_init(l2x_l, rList=seq_flds_l2x_fields, lsize=lsize)
     call mct_aVect_zero(l2x_l)
 
+#ifdef HAVE_MOAB
+    allocate(x2l_lm(mct_aVect_nRattr(x2l_l), lsize), l2x_lm(mct_aVect_nRattr(l2x_l), lsize))
+    x2l_lm = 0._r8
+    l2x_lm = 0._r8
+#endif
+
     ! Resolve the coupler field indices now that both attribute vectors exist.
     call kelm_cpl_indices_set(x2l_l, l2x_l)
 
@@ -271,6 +303,11 @@ CONTAINS
 
     call seq_infodata_PutData( infodata, lnd_present=.true., lnd_prognostic=.true., &
          lnd_nx=nlon_g, lnd_ny=nlat_g)
+#ifdef HAVE_MOAB
+    ! The coupler reads its own land mesh from this file. driver-mct's
+    ! seq_infodata_PutData has no lnd_domain argument.
+    call seq_infodata_PutData( infodata, lnd_domain=fatmlndfrc )
+#endif
 
     !----------------------------------------------------------------------------
     ! Reset shr logging to original values
@@ -289,7 +326,12 @@ CONTAINS
        if (ierr_seed /= 0) call shr_sys_abort('lnd_init_mct: kELMSeedEflxLwradOutColdStart failed')
        call kelm_kokkos_pull_lnd2atm(kelm_state)
     end if
+#ifdef HAVE_MOAB
+    call kelm_lnd_export(l2x_lm)
+    call moab_export()
+#else
     call kelm_lnd_export(l2x_l%rattr)
+#endif
 
     ! End-of-initialization lines, as ELM writes them (elm_initializeMod.F90
     ! and elm lnd_comp_mct.F90). kELM steps at the coupling interval, so its
@@ -381,7 +423,12 @@ CONTAINS
     call shr_orb_decl(nextsw_cday, eccen, mvelpp, lambm0, obliqr, declinp1, eccf)
 
     call kelm_t_start('lc_lnd_import')
-    call kelm_import(logunit_lnd, x2l_l)
+#ifdef HAVE_MOAB
+    call moab_import()
+    call kelm_import(logunit_lnd, x2l_lm)
+#else
+    call kelm_import(logunit_lnd, x2l_l%rattr)
+#endif
     call kelm_t_stop('lc_lnd_import')
 
     ! Advance over model steps until kELM's clock catches the coupler's, the
@@ -524,7 +571,12 @@ CONTAINS
     end do
 
     call kelm_t_start('lc_lnd_export')
+#ifdef HAVE_MOAB
+    call kelm_lnd_export(l2x_lm)
+    call moab_export()
+#else
     call kelm_lnd_export(l2x_l%rattr)
+#endif
     call kelm_t_stop('lc_lnd_export')
 
   end subroutine lnd_run_mct
@@ -560,6 +612,10 @@ CONTAINS
     call chkrc(rc, 'lnd::lnd_final_mct: error return from ESMF_TimeGet')
 
     call kelm_final(year, month, day, tod)
+#ifdef HAVE_MOAB
+    if (allocated(x2l_lm)) deallocate(x2l_lm)
+    if (allocated(l2x_lm)) deallocate(l2x_lm)
+#endif
 
     if (masterproc .and. logunit_lnd /= 6) close (logunit_lnd)
 
@@ -845,5 +901,142 @@ CONTAINS
   end subroutine chkrc
 
   !===============================================================================
+
+#ifdef HAVE_MOAB
+
+  subroutine init_moab_land()
+
+    ! ELM: lnd_comp_mct :: init_moab_land. Register kELM with MOAB and describe
+    ! the owned land cells as a point cloud: coordinates on the unit sphere,
+    ! global grid IDs (the gsMap's), the domain fields, and a tag for every
+    ! coupler field. The coupler matches its own land mesh, read from the domain
+    ! file (lnd_domain) without the mask = 0 cells, by global ID.
+    !
+    ! areac_g is already radians^2, so it goes over as it is. aream is only
+    ! defined here; the coupler fills it.
+
+    use iMOAB, only : iMOAB_RegisterApplication, iMOAB_CreateVertices, &
+         iMOAB_DefineTagStorage, iMOAB_SetIntTagStorage, iMOAB_SetDoubleTagStorage, &
+         iMOAB_ResolveSharedEntities, iMOAB_UpdateMeshInfo
+
+    integer  :: n, ni, ierr, tagindex
+    real(r8) :: lonv, latv
+    integer , allocatable :: ids(:)
+    real(r8), allocatable :: xyz(:), dom(:,:)
+    character(CXX) :: tagname
+
+    ierr = iMOAB_RegisterApplication('LNDMB'//C_NULL_CHAR, mpicom_lnd, LNDID, mlnid)
+    call chkmoab(ierr, 'register the land app')
+    if (masterproc) write(logunit_lnd,*) 'register MOAB app: LNDMB  mlnid= ', mlnid
+
+    allocate(ids(lsize), xyz(3*lsize), dom(lsize,5))
+    do n = 1, lsize
+       ni = natural_id_cells_owned(n)
+       ids(n) = ni
+       lonv = lonc_g(ni)*SHR_CONST_PI/180._r8
+       latv = latc_g(ni)*SHR_CONST_PI/180._r8
+       xyz(3*n-2) = cos(latv)*cos(lonv)
+       xyz(3*n-1) = cos(latv)*sin(lonv)
+       xyz(3*n  ) = sin(latv)
+       dom(n,1) = latc_g(ni)
+       dom(n,2) = lonc_g(ni)
+       dom(n,3) = areac_g(ni)
+       dom(n,4) = fracc_g(ni)
+       dom(n,5) = maskc_g(ni)
+    end do
+
+    ierr = iMOAB_CreateVertices(mlnid, 3*lsize, 3, xyz)
+    call chkmoab(ierr, 'create the vertices')
+
+    tagname = 'GLOBAL_ID'//C_NULL_CHAR
+    ierr = iMOAB_DefineTagStorage(mlnid, tagname, MB_DENSE_INT, 1, tagindex)
+    call chkmoab(ierr, 'define GLOBAL_ID')
+    ierr = iMOAB_SetIntTagStorage(mlnid, tagname, lsize, MB_VERTEX, ids)
+    call chkmoab(ierr, 'set GLOBAL_ID')
+    ierr = iMOAB_ResolveSharedEntities(mlnid, lsize, ids)
+    call chkmoab(ierr, 'resolve shared entities')
+
+    ! The rank of each cell, to look at the decomposition in a mesh file.
+    tagname = 'partition'//C_NULL_CHAR
+    ierr = iMOAB_DefineTagStorage(mlnid, tagname, MB_DENSE_INT, 1, tagindex)
+    call chkmoab(ierr, 'define partition')
+    ids(:) = iam
+    ierr = iMOAB_SetIntTagStorage(mlnid, tagname, lsize, MB_VERTEX, ids)
+    call chkmoab(ierr, 'set partition')
+
+    ierr = iMOAB_UpdateMeshInfo(mlnid)
+    call chkmoab(ierr, 'update the mesh info')
+
+    tagname = 'lat:lon:area:frac:mask:aream:hgt'//C_NULL_CHAR
+    ierr = iMOAB_DefineTagStorage(mlnid, tagname, MB_DENSE_DOUBLE, 1, tagindex)
+    call chkmoab(ierr, 'define the domain tags')
+    tagname = 'lat:lon:area:frac:mask'//C_NULL_CHAR
+    ierr = iMOAB_SetDoubleTagStorage(mlnid, tagname, 5*lsize, MB_VERTEX, dom)
+    call chkmoab(ierr, 'set the domain tags')
+
+    tagname = trim(seq_flds_l2x_fields)//C_NULL_CHAR
+    ierr = iMOAB_DefineTagStorage(mlnid, tagname, MB_DENSE_DOUBLE, 1, tagindex)
+    call chkmoab(ierr, 'define the l2x tags')
+    tagname = trim(seq_flds_x2l_fields)//C_NULL_CHAR
+    ierr = iMOAB_DefineTagStorage(mlnid, tagname, MB_DENSE_DOUBLE, 1, tagindex)
+    call chkmoab(ierr, 'define the x2l tags')
+
+    deallocate(ids, xyz, dom)
+
+  end subroutine init_moab_land
+
+  !===============================================================================
+
+  subroutine moab_import()
+
+    ! x2l_lm from the land app's tags.
+
+    use iMOAB, only : iMOAB_GetDoubleTagStorage
+
+    integer :: ierr
+    character(CXX) :: tagname
+    real(r8), allocatable :: tags(:,:)   ! (cell, field)
+
+    allocate(tags(size(x2l_lm,2), size(x2l_lm,1)))
+    tagname = trim(seq_flds_x2l_fields)//C_NULL_CHAR
+    ierr = iMOAB_GetDoubleTagStorage(mlnid, tagname, size(tags), MB_VERTEX, tags)
+    call chkmoab(ierr, 'get the x2l tags')
+    x2l_lm(:,:) = transpose(tags)
+
+  end subroutine moab_import
+
+  !===============================================================================
+
+  subroutine moab_export()
+
+    ! l2x_lm to the land app's tags.
+
+    use iMOAB, only : iMOAB_SetDoubleTagStorage
+
+    integer :: ierr
+    character(CXX) :: tagname
+    real(r8), allocatable :: tags(:,:)   ! (cell, field)
+
+    allocate(tags(size(l2x_lm,2), size(l2x_lm,1)))
+    tags(:,:) = transpose(l2x_lm)
+    tagname = trim(seq_flds_l2x_fields)//C_NULL_CHAR
+    ierr = iMOAB_SetDoubleTagStorage(mlnid, tagname, size(tags), MB_VERTEX, tags)
+    call chkmoab(ierr, 'set the l2x tags')
+
+  end subroutine moab_export
+
+  !===============================================================================
+
+  subroutine chkmoab(ierr, what)
+
+    integer, intent(in)          :: ierr   ! iMOAB return code
+    character(len=*), intent(in) :: what
+
+    if (ierr /= 0) call shr_sys_abort('(lnd_comp_mct) ERROR: MOAB failed to '//what)
+
+  end subroutine chkmoab
+
+  !===============================================================================
+#endif
 
 end module lnd_comp_mct
