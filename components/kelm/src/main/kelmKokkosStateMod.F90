@@ -49,7 +49,7 @@ module kelmKokkosStateMod
                                lun_gridcell, lun_itype, col_landunit, &
                                col_itype, patch_column, patch_itype, &
                                istsoil, istcrop, isturb_tbd, isturb_hd, isturb_md, &
-                               patch_wtcol, lun_wtgcell, col_wtlunit
+                               patch_wtcol, lun_wtgcell, col_wtlunit, transient_pft
   use kelmSurfaceStateMod , only : surface_state_built, patch_lai, patch_sai, &
                                     patch_height_top, &
                                col_soil_color, col_albsat, col_albdry, col_pct_clay
@@ -1500,8 +1500,9 @@ contains
       real(r8), intent(in) :: src(:,:,:)
       b = 0.0_r8
       do kp = 1, n_kokkos_patch
-         if (act(kp) == 0) cycle
+         ! With transient land use a patch can gain weight later in the run.
          p = patch_of_kpatch(kp); c = patch_column(p)
+         if (act(kp) == 0 .and. .not. (transient_pft .and. patch_itype(p) /= 0)) cycle
          g = lun_gridcell(col_landunit(c))
          pft = patch_itype(p) + 1
          do mm = 1, 12

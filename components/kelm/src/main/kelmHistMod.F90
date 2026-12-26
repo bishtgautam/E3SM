@@ -41,6 +41,8 @@ module kelmHistMod
   use kelmLakeMod   , only : n_lake, col_of_klake
   use kelmGlacierMod, only : n_glc, col_of_kglc
   use kelmSurfdataMod, only : natpft, ncft
+  use kelmSubgridMod, only : transient_pft
+  use kelmDynPftMod , only : kelm_dynpft_weights
   use kelm_mod    , only : kELMType, KELM_SUCCESS, &
                              kELMHistoryActivateDefaults, kELMHistoryActivate, &
                              kELMHistoryActiveCount, kELMHistoryActiveName, &
@@ -104,6 +106,8 @@ module kelmHistMod
   integer, parameter :: MAX_LUNIT = 9
   integer :: ilev_ltype = 0, ilev_natpft = 0, ilev_cft = 0
   real(r8), allocatable :: pct_landunit(:,:), pct_nat_pft(:,:), pct_cft(:,:)
+  ! With transient land use PCT_NAT_PFT is a record's mean, written with it.
+  type(var_desc_t) :: hv_pctp
 
   ! The run's start date (the driver clock's startTime) as days since
   ! 0001-01-01, ELM's base day for mdcur/mscur.
@@ -620,6 +624,7 @@ contains
     if (ierr /= KELM_SUCCESS) call shr_sys_abort(subname//'ERROR: kELMHistoryNormalize failed')
 
     call kelm_hist_pull(kelm_state)
+    if (transient_pft) call kelm_hist_dynpft(kelm_state)
 
     if (.not. hist_file_open) call kelm_hist_open_file(logunit, year, month, day, tod)
     hist_nrec = hist_nrec + 1
@@ -638,6 +643,33 @@ contains
     hist_start_tod = tod
 
   end subroutine kelm_hist_write_if_due
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hist_dynpft(kelm_state)
+    !
+    ! Transient land use: the closing record's mean PCT_NAT_PFT, and the
+    ! weights and flags of this moment, which a file opened now gets as its
+    ! h1 metadata (ELM's hfields_1dinfo writes the current ones).
+    !
+    implicit none
+    type(kELMType), intent(in) :: kelm_state
+    real(r8), allocatable :: w(:)
+    integer :: p, c, l, g
+
+    allocate(w(num_patches))
+    w = 0.0_r8
+    call kelm_dynpft_weights(kelm_state, .true., w)
+    call kelm_dynpft_weights(kelm_state, .false., patch_wtcol)
+    pct_nat_pft = 0.0_r8
+    do p = 1, num_patches
+       c = patch_column(p)
+       l = col_landunit(c)
+       if (lun_itype(l) /= istsoil) cycle
+       g = lun_gridcell(l)
+       pct_nat_pft(g, patch_itype(p)+1) = 100.0_r8*w(p)
+       if (allocated(pch_active)) pch_active(p) = col_active(c) .and. patch_wtcol(p) > 0.0_r8
+    end do
+  end subroutine kelm_hist_dynpft
 
   !-----------------------------------------------------------------------
   subroutine kelm_hist_pull(kelm_state)
@@ -675,7 +707,7 @@ contains
     ! the time the file is opened, i.e. its first record's END (ELM opens it
     ! in hist_htapes_wrapup with the current date, histFileMod.F90).
     !
-    ! PCT_LANDUNIT/PCT_NAT_PFT are time-constant. A one-record file keeps
+    ! PCT_LANDUNIT/PCT_NAT_PFT are time-constant (but see hv_pctp). A one-record file keeps
     ! ELM's h0 layout (lndgrid, lev, time); a multi-record file stores them
     ! once, without the time dimension, rather than repeating them in every
     ! record (on a 16M-cell grid that repeat alone is ~1.7 GB per record).
@@ -744,7 +776,7 @@ contains
     ierr = PIO_put_att(hist_file, vid_pctl, 'long_name', '% of each landunit on topounit')
     ierr = PIO_put_att(hist_file, vid_pctl, '_FillValue', HIST_FILL)
     ierr = PIO_put_att(hist_file, vid_pctl, 'missing_value', HIST_FILL)
-    if (pct_has_time) then
+    if (pct_has_time .or. transient_pft) then
        ierr = PIO_def_var(hist_file, 'PCT_NAT_PFT', PIO_real, &
             (/dimid_lndgrid, dimid_lev(ilev_natpft), dimid_time/), vid_pctp)
     else
@@ -818,12 +850,15 @@ contains
     call PIO_write_darray(hist_file, vid_pctl, levdim_iodesc(ilev_ltype), wbuf2, ierr)
     if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_LANDUNIT failed')
     deallocate(wbuf2)
-    if (pct_has_time) call PIO_setframe(hist_file, vid_pctp, 1_PIO_OFFSET_KIND, ierr)
-    allocate(wbuf2(n_local*natpft))
-    wbuf2 = real(reshape(pct_nat_pft, (/n_local*natpft/)), r4)
-    call PIO_write_darray(hist_file, vid_pctp, levdim_iodesc(ilev_natpft), wbuf2, ierr)
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
-    deallocate(wbuf2)
+    hv_pctp = vid_pctp
+    if (.not. transient_pft) then
+       if (pct_has_time) call PIO_setframe(hist_file, vid_pctp, 1_PIO_OFFSET_KIND, ierr)
+       allocate(wbuf2(n_local*natpft))
+       wbuf2 = real(reshape(pct_nat_pft, (/n_local*natpft/)), r4)
+       call PIO_write_darray(hist_file, vid_pctp, levdim_iodesc(ilev_natpft), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
+       deallocate(wbuf2)
+    end if
     if (ilev_cft > 0) then
        if (pct_has_time) call PIO_setframe(hist_file, vid_pctc, 1_PIO_OFFSET_KIND, ierr)
        allocate(wbuf2(n_local*ncft))
@@ -1311,6 +1346,14 @@ contains
             call shr_sys_abort(subname//'ERROR: PIO_write_darray failed for '//trim(field_name(ifld)))
     end do
     deallocate(wbuf)
+    if (transient_pft) then
+       call PIO_setframe(hist_file, hv_pctp, int(hist_nrec, PIO_OFFSET_KIND), ierr)
+       allocate(wbuf2(n_local*natpft))
+       wbuf2 = real(reshape(pct_nat_pft, (/n_local*natpft/)), r4)
+       call PIO_write_darray(hist_file, hv_pctp, levdim_iodesc(ilev_natpft), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
+       deallocate(wbuf2)
+    end if
 
     ! Each record is complete on disk before the next interval starts, so a
     ! run that dies mid-file leaves the records before it readable.
