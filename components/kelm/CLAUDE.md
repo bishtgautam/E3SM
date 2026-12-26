@@ -411,6 +411,38 @@ On with `kelm_use_crop` (compset `I2000KELMCNPCROP`), which needs `kelm_use_bgc`
   layout and the rules off crop need `tools/make_crop_cells.py` (10 cells, both
   hemispheres, one with lake, urban and glacier).
 
+## Transient crop areas (since 2026-12-26)
+
+On with `kelm_use_crop` and a `flanduse_timeseries` (compset `I20TRGSWKELMCNPCROP`).
+Results: `plans/2026-12-26-transient-crop-plan.md`. Durable facts:
+
+- **Areas change on January 1, in the first step**, not interpolated; natural PFT
+  shares still move every step. The host (`kelmDynCropMod`) reads the year and applies
+  ELM's landunit rule: natural vegetation takes what crop leaves, urban, lake and
+  glacier keep theirs. The library (`dyn_subgrid/dynCropDriver.cpp`) moves the weights,
+  water, heat, C, N and P. `dyncrop:wt_nat`/`wt_crop` hold the weights in force; any
+  other copy (history, BGC, active flags) must be refreshed in `ApplyWeights`.
+- **Every crop column is stepped, area or not**; `DynCropKeepInactive` then gives the
+  columns without area their state back, as ELM never steps them. The list is built
+  from the restart registry: a new STATE field on `cropcol`/`croppatch`/`cropbgccol`
+  is covered by itself, a SCRATCH one that lives across steps is not (`totcolch4`).
+- **Checks over crop columns skip those without area** (balance, CH4), as ELM's filters.
+- **A crop column's first area starts from the cell's natural column** (soil water,
+  ice, temperature, aquifer), not its snow, C, N or P.
+- **ELM quirks kept:** `EFLX_DYNBAL` lacks the aquifer's latent heat, because nothing
+  in ELM sets `col_pp%hydrologically_active`; standing surface water is in the heat but
+  not in the water; `WOOD_HARVESTC/N/P` include the crop harvest. A new crop column
+  gets natural's temperature in every snow slot, and ELM's empty slots hold 0 K: old
+  snow with more layers than natural's then starts with a layer at 0 K.
+- **One known difference from ELM:** a column newly active in the CH4 code resets
+  `tempavg_agnpp/bgnpp` on every patch of the process in ELM, so ELM's result depends
+  on the decomposition; kELM resets by surface. No effect in runs that start January 1.
+- **Not with** `use_single_pft` or `kelm_crop_skip_zero_weight`.
+- **Test grid:** `tools/make_crop_cells.py` and `tools/make_crop_lulc_cells.py`, 10
+  cells, eight days across January 1. smallville's one cell hides layout errors.
+- **DATM takes a forcing grid under 6.35 degrees of latitude for radians**
+  (`shr_map_checkRad`) and aborts: cut forcing to a taller window than that.
+
 ## The subgrid history tape (h1, since 2026-12-22)
 
 `kelm_hist_fincl2 = 'GPP,TLAI,...'` writes `<case>.kelm.h1.*.nc`, ELM's tape 2

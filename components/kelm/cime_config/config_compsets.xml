@@ -45,10 +45,17 @@
   <!-- Prognostic crop: ELM's CNPRDCTCBC-CROP (I1850GSWCNPCROP's physics) with
        Qian forcing and year-2000 inputs, the kELM twin of
        smallville_crop.sh (crop plan 2026-12-20). Irrigation with
-       irrigate = .true. in user_nl_kelm. Being ported: init aborts for now. -->
+       irrigate = .true. in user_nl_kelm. -->
   <compset>
     <alias>I2000KELMCNPCROP</alias>
     <lname>2000_DATM%QIA_KELM%CNPRDCTCBC-CROP_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
+  <!-- Transient crop: ELM's I20TRGSWCNPCROP with SROF in place of MOSART.
+       Needs flanduse_timeseries with PCT_CROP, PCT_CFT and FERTNITRO_CFT. -->
+  <compset>
+    <alias>I20TRGSWKELMCNPCROP</alias>
+    <lname>20TR_DATM%GSWP3v1_KELM%CNPRDCTCBC-CROP_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
   <!-- GSWP3 forcing, as ELM's IGSWELM but with SROF; used to compare kELM

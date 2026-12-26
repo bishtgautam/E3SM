@@ -33,12 +33,14 @@ module kelmMod
                                num_patches, lun_itype, col_landunit, &
                                istsoil, isturb_tbd, isturb_hd, isturb_md, &
                                num_landunits_global, num_columns_global, &
-                               num_patches_global, run_zero_weight_urban, use_single_pft, transient_pft, &
+                               num_patches_global, run_zero_weight_urban, use_single_pft, transient_pft, transient_crop, &
                                create_crop_landunit, crop_skip_zero_weight, &
                                sg_cft_lb => cft_lb, sg_cft_ub => cft_ub
   use kelmCropMod        , only : kelm_crop_weights_init, kelm_crop_clean
   use kelmDynPftMod      , only : kelm_dynpft_init, kelm_dynpft_push, kelm_dynpft_advance, &
                                   kelm_dynpft_clean
+  use kelmDynCropMod     , only : kelm_dyncrop_init, kelm_dyncrop_push, kelm_dyncrop_advance, &
+                                  kelm_dyncrop_restart, kelm_dyncrop_clean
   use kelmSurfaceStateMod, only : kelm_surface_state_init, &
                                    kelm_surface_state_clean
   use kelmFilterMod      , only : kelm_build_filters, kelm_filters_clean
@@ -538,9 +540,12 @@ contains
     if (len_trim(flanduse_timeseries) > 0) then
        if (len_trim(fsurdat) == 0) &
           call shr_sys_abort(subname//' ERROR: flanduse_timeseries needs fsurdat')
-       if (kelm_use_crop .or. use_single_pft) &
+       if (use_single_pft) &
+          call shr_sys_abort(subname//' ERROR: flanduse_timeseries is not supported with use_single_pft')
+       ! A crop absent at init may gain area later, so every column must exist.
+       if (kelm_use_crop .and. kelm_crop_skip_zero_weight) &
           call shr_sys_abort(subname//' ERROR: flanduse_timeseries is not supported with '// &
-               'kelm_use_crop or use_single_pft')
+               'kelm_crop_skip_zero_weight')
     end if
     if (use_top_solar_rad .and. use_finetop_rad) then
        call shr_sys_abort(subname//' ERROR: use_finetop_rad and use_top_solar_rad '// &
@@ -772,6 +777,9 @@ contains
           if (.not. present(tod)) call shr_sys_abort(subname//' ERROR: transient land use needs tod')
           call kelm_dynpft_init(logunit, flanduse_timeseries, num_cells_grid, &
                                 natural_id_cells_owned, hist_year, month, day, tod, kelm_use_bgc)
+          if (kelm_use_crop) &
+               call kelm_dyncrop_init(logunit, flanduse_timeseries, num_cells_grid, &
+                                      natural_id_cells_owned, hist_year, month, day, tod)
        end if
        ! ELM's subgrid summary (decompInitMod.F90), for the lines kELM has:
        ! no topounits, cohorts, clumps or per-level gsMaps.
@@ -1078,6 +1086,7 @@ contains
           ! glacier init; push them here when none of those ran.
           if (.not. (lake_built .or. urban_built .or. glacier_built)) call push_natural_hist_weights()
           call kelm_kokkos_push_crop_hist_weights(kelm_state, logunit)
+          if (transient_crop) call kelm_dyncrop_push(kelm_state, logunit)
        end if
        if (kelm_use_crop) then   ! every rank: the history file is collective
           call kELMHistoryRegisterCropFields(kelm_state, ierr_kelm)
@@ -1416,6 +1425,7 @@ contains
        call kelm_rest_read(kelm_state, rest_read_file, rest_read_branch, &
                             num_cells_owned, num_cells_global, nstep, logunit, &
                             kelm_use_bgc, rest_spinup_state)
+       if (transient_crop) call kelm_dyncrop_restart(kelm_state, logunit)
        ! ELM converts the pools only on a run's first step (nstep 1) and
        ! aborts otherwise: a continue run must keep its mode. kELM cannot
        ! start from its own restart except by branching, so a branch is where
@@ -1627,6 +1637,8 @@ contains
              call shr_sys_abort('(kelm_run) ERROR: transient land use needs the step date')
           end if
           call kelm_dynpft_advance(kelm_state, logunit, hist_year)
+          if (transient_crop) call kelm_dyncrop_advance(kelm_state, logunit, hist_year, hist_month, &
+                                                        hist_day, hist_tod, nstep == 0)
        end if
        call kELMRunStep(kelm_state, step_in, ierr_rs)
        if (ierr_rs == KELM_SUCCESS .or. ierr_rs == KELM_ERR_BALANCE) &
@@ -1822,6 +1834,7 @@ contains
     call kelm_filters_clean()
     call kelm_subgrid_clean()
     call kelm_crop_clean()
+    call kelm_dyncrop_clean()
     call kelm_dynpft_clean()
     call kelm_pftvarcon_clean()
     call kelm_surfdata_clean()

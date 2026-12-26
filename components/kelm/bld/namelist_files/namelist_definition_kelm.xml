@@ -38,8 +38,12 @@ hands them to the coupler as the land domain.
 Default: ' ' (fixed land use, fsurdat's)
 Full pathname of the transient land use file, as ELM's flanduse_timeseries:
 PCT_NAT_PFT for every YEAR, on fsurdat's grid. The natural PFT weights are
-interpolated to the date every step; the landunit weights stay fsurdat's.
-With kelm_use_bgc its HARVEST_* rates drive wood harvest. Not with kelm_use_crop or use_single_pft.
+interpolated to the date every step; without crop the landunit weights stay
+fsurdat's. With kelm_use_bgc its HARVEST_* rates drive wood harvest. With
+kelm_use_crop its PCT_CROP, PCT_CFT, FERTNITRO_CFT and FERTPHOSP_CFT (0 if
+absent) apply from the first step of each year, not interpolated, and natural
+vegetation takes the area crops leave; urban, lake and glacier keep theirs.
+Not with use_single_pft or kelm_crop_skip_zero_weight.
 No default, like fsurdat: set it in user_nl_kelm for a 20TR compset. Use the
 file made with the surface dataset.
 </entry>
@@ -472,8 +476,7 @@ cascade, RD nutrient competition, CH4, no crop, no FATES). Needs fparamfile
        group="kelm_inparm" >
 Default: .false.
 Prognostic crop model: ELM's use_crop with create_crop_landunit. Needs
-kelm_use_bgc. Set by the CNPRDCTCBC-CROP compsets. Being ported (crop plan
-2026-12-20); init aborts until the crop surface exists.
+kelm_use_bgc. Set by the CNPRDCTCBC-CROP compsets.
 </entry>
 
 <entry id="irrigate"
