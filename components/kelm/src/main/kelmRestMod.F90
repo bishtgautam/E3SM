@@ -529,7 +529,9 @@ contains
        f(i)%n2g = n2max(i)
        f(i)%active = n1sum(i) > 0 .and. f(i)%kind /= KIND_TOPO .and. restarted(i)
        if (skip_hist .and. (f(i)%name(1:5) == 'hist:' .or. f(i)%name(1:5) == 'hist1' .or. &
-            f(i)%name == 'dynpft:wtcol_hist')) f(i)%active = .false.
+            f(i)%name == 'dynpft:wtcol_hist' .or. f(i)%name == 'dyncrop:wt_nat_hist' .or. &
+            f(i)%name == 'dyncrop:wt_crop_hist' .or. f(i)%name == 'dyncrop:wtlunit_hist')) &
+            f(i)%active = .false.
        if (.not. f(i)%active) cycle
        ! A rank either holds the field for all its entities of that kind or
        ! has none of them; anything else would scramble the positions.

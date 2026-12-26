@@ -41,8 +41,9 @@ module kelmHistMod
   use kelmLakeMod   , only : n_lake, col_of_klake
   use kelmGlacierMod, only : n_glc, col_of_kglc
   use kelmSurfdataMod, only : natpft, ncft
-  use kelmSubgridMod, only : transient_pft
+  use kelmSubgridMod, only : transient_pft, transient_crop
   use kelmDynPftMod , only : kelm_dynpft_weights
+  use kelmDynCropMod, only : kelm_dyncrop_hist
   use kelm_mod    , only : kELMType, KELM_SUCCESS, &
                              kELMHistoryActivateDefaults, kELMHistoryActivate, &
                              kELMHistoryActiveCount, kELMHistoryActiveName, &
@@ -108,6 +109,8 @@ module kelmHistMod
   real(r8), allocatable :: pct_landunit(:,:), pct_nat_pft(:,:), pct_cft(:,:)
   ! With transient land use PCT_NAT_PFT is a record's mean, written with it.
   type(var_desc_t) :: hv_pctp
+  ! With transient crop, PCT_LANDUNIT and PCT_CFT too.
+  type(var_desc_t) :: hv_pctl, hv_pctc
 
   ! The run's start date (the driver clock's startTime) as days since
   ! 0001-01-01, ELM's base day for mdcur/mscur.
@@ -645,6 +648,35 @@ contains
   end subroutine kelm_hist_write_if_due
 
   !-----------------------------------------------------------------------
+  subroutine set_active()
+    !
+    ! ELM's subgridWeightsMod is_active_{l,c,p}: a landunit with weight, or the
+    ! natural one unless the cell is all glacier; every column of an active
+    ! urban landunit, else a column with weight; a patch with weight on an
+    ! active column.
+    !
+    real(r8) :: wt_ice(n_local)
+    integer  :: l, c, p
+
+    wt_ice = 0.0_r8
+    do l = 1, num_landunits
+       if (lun_itype(l) == istice) wt_ice(lun_gridcell(l)) = lun_wtgcell(l)
+    end do
+    do l = 1, num_landunits
+       lun_active(l) = lun_wtgcell(l) > 0.0_r8 .or. &
+            (lun_itype(l) == istsoil .and. wt_ice(lun_gridcell(l)) /= 1.0_r8)
+    end do
+    do c = 1, num_columns
+       l = col_landunit(c)
+       col_active(c) = lun_active(l) .and. (col_wtlunit(c) > 0.0_r8 .or. &
+            (lun_itype(l) >= isturb_tbd .and. lun_itype(l) <= isturb_md))
+    end do
+    do p = 1, num_patches
+       pch_active(p) = col_active(patch_column(p)) .and. patch_wtcol(p) > 0.0_r8
+    end do
+  end subroutine set_active
+
+  !-----------------------------------------------------------------------
   subroutine kelm_hist_dynpft(kelm_state)
     !
     ! Transient land use: the closing record's mean PCT_NAT_PFT, and the
@@ -660,6 +692,8 @@ contains
     w = 0.0_r8
     call kelm_dynpft_weights(kelm_state, .true., w)
     call kelm_dynpft_weights(kelm_state, .false., patch_wtcol)
+    if (transient_crop) call kelm_dyncrop_hist(kelm_state, pct_landunit, pct_cft)
+    if (transient_crop .and. allocated(lun_active)) call set_active()
     pct_nat_pft = 0.0_r8
     do p = 1, num_patches
        c = patch_column(p)
@@ -764,7 +798,7 @@ contains
     call kelm_hist_def_time(hist_file, dimid_time, dimid_histint, hv_time)
 
     ! Subgrid fractions.
-    if (pct_has_time) then
+    if (pct_has_time .or. transient_crop) then
        ierr = PIO_def_var(hist_file, 'PCT_LANDUNIT', PIO_real, &
             (/dimid_lndgrid, dimid_lev(ilev_ltype), dimid_time/), vid_pctl)
     else
@@ -790,7 +824,7 @@ contains
     ierr = PIO_put_att(hist_file, vid_pctp, '_FillValue', HIST_FILL)
     ierr = PIO_put_att(hist_file, vid_pctp, 'missing_value', HIST_FILL)
     if (ilev_cft > 0) then
-       if (pct_has_time) then
+       if (pct_has_time .or. transient_crop) then
           ierr = PIO_def_var(hist_file, 'PCT_CFT', PIO_real, &
                (/dimid_lndgrid, dimid_lev(ilev_cft), dimid_time/), vid_pctc)
        else
@@ -844,12 +878,15 @@ contains
     if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray area failed')
     deallocate(wbuf)
 
-    if (pct_has_time) call PIO_setframe(hist_file, vid_pctl, 1_PIO_OFFSET_KIND, ierr)
-    allocate(wbuf2(n_local*MAX_LUNIT))
-    wbuf2 = real(reshape(pct_landunit, (/n_local*MAX_LUNIT/)), r4)
-    call PIO_write_darray(hist_file, vid_pctl, levdim_iodesc(ilev_ltype), wbuf2, ierr)
-    if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_LANDUNIT failed')
-    deallocate(wbuf2)
+    hv_pctl = vid_pctl
+    if (.not. transient_crop) then
+       if (pct_has_time) call PIO_setframe(hist_file, vid_pctl, 1_PIO_OFFSET_KIND, ierr)
+       allocate(wbuf2(n_local*MAX_LUNIT))
+       wbuf2 = real(reshape(pct_landunit, (/n_local*MAX_LUNIT/)), r4)
+       call PIO_write_darray(hist_file, vid_pctl, levdim_iodesc(ilev_ltype), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_LANDUNIT failed')
+       deallocate(wbuf2)
+    end if
     hv_pctp = vid_pctp
     if (.not. transient_pft) then
        if (pct_has_time) call PIO_setframe(hist_file, vid_pctp, 1_PIO_OFFSET_KIND, ierr)
@@ -859,7 +896,8 @@ contains
        if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
        deallocate(wbuf2)
     end if
-    if (ilev_cft > 0) then
+    if (ilev_cft > 0) hv_pctc = vid_pctc
+    if (ilev_cft > 0 .and. .not. transient_crop) then
        if (pct_has_time) call PIO_setframe(hist_file, vid_pctc, 1_PIO_OFFSET_KIND, ierr)
        allocate(wbuf2(n_local*ncft))
        wbuf2 = real(reshape(pct_cft, (/n_local*ncft/)), r4)
@@ -957,25 +995,12 @@ contains
 
     integer, allocatable :: csurf(:), cidx(:), ccell(:), cact(:), psurf(:), pidx(:), pact(:)
     integer, allocatable :: cell(:), dof(:)
-    real(r8), allocatable :: wt_ice(:)
     character(len=16) :: levname
     integer :: l, c, p, k, i, d, n, nl, ierr
     character(len=*), parameter :: subname = '(kelm_hist_sub_init) '
 
-    ! Active, as ELM's subgridWeightsMod is_active_{l,c,p}: a landunit with
-    ! weight, or the natural one unless the cell is all glacier; every column
-    ! of an active urban landunit, else a column with weight; a patch with
-    ! weight on an active column.
     allocate(lun_active(num_landunits), col_active(num_columns), pch_active(num_patches))
-    allocate(wt_ice(n_local))
-    wt_ice = 0.0_r8
-    do l = 1, num_landunits
-       if (lun_itype(l) == istice) wt_ice(lun_gridcell(l)) = lun_wtgcell(l)
-    end do
-    do l = 1, num_landunits
-       lun_active(l) = lun_wtgcell(l) > 0.0_r8 .or. &
-            (lun_itype(l) == istsoil .and. wt_ice(lun_gridcell(l)) /= 1.0_r8)
-    end do
+    call set_active()
 
     allocate(csurf(num_columns), cidx(num_columns), ccell(num_columns), cact(num_columns), &
              psurf(num_patches), pidx(num_patches), pact(num_patches))
@@ -996,8 +1021,6 @@ contains
           csurf(c) = 4 + col_itype(c) - icol_roof; cidx(c) = kurb_of_lun(l)
        end if
        ccell(c) = lun_gridcell(l) - 1
-       col_active(c) = lun_active(l) .and. (col_wtlunit(c) > 0.0_r8 .or. &
-            (lun_itype(l) >= isturb_tbd .and. lun_itype(l) <= isturb_md))
        if (cidx(c) < 0) then
           ! A column no kELM surface holds: zero weight, skipped at allocation.
           if (col_active(c)) call shr_sys_abort(subname//'ERROR: an active column is on '// &
@@ -1009,7 +1032,6 @@ contains
        c = patch_column(p)
        psurf(p) = csurf(c)
        pidx(p)  = cidx(c)
-       pch_active(p) = col_active(c) .and. patch_wtcol(p) > 0.0_r8
        if (lun_itype(col_landunit(c)) == istsoil) pidx(p) = kpatch_of_patch(p)
        if (lun_itype(col_landunit(c)) == istcrop .and. psurf(p) == 1) pidx(p) = kcropp_of_patch(p)
     end do
@@ -1352,6 +1374,20 @@ contains
        wbuf2 = real(reshape(pct_nat_pft, (/n_local*natpft/)), r4)
        call PIO_write_darray(hist_file, hv_pctp, levdim_iodesc(ilev_natpft), wbuf2, ierr)
        if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_NAT_PFT failed')
+       deallocate(wbuf2)
+    end if
+    if (transient_crop) then
+       call PIO_setframe(hist_file, hv_pctl, int(hist_nrec, PIO_OFFSET_KIND), ierr)
+       allocate(wbuf2(n_local*MAX_LUNIT))
+       wbuf2 = real(reshape(pct_landunit, (/n_local*MAX_LUNIT/)), r4)
+       call PIO_write_darray(hist_file, hv_pctl, levdim_iodesc(ilev_ltype), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_LANDUNIT failed')
+       deallocate(wbuf2)
+       call PIO_setframe(hist_file, hv_pctc, int(hist_nrec, PIO_OFFSET_KIND), ierr)
+       allocate(wbuf2(n_local*ncft))
+       wbuf2 = real(reshape(pct_cft, (/n_local*ncft/)), r4)
+       call PIO_write_darray(hist_file, hv_pctc, levdim_iodesc(ilev_cft), wbuf2, ierr)
+       if (ierr /= PIO_NOERR) call shr_sys_abort(subname//'ERROR: PIO_write_darray PCT_CFT failed')
        deallocate(wbuf2)
     end if
 

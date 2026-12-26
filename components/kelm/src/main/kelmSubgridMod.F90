@@ -103,6 +103,10 @@ module kelmSubgridMod
   ! patches' patch_wtcol is the init date's, then refreshed for history only;
   ! the weights in force are the library's.
   logical, public :: transient_pft = .false.
+  ! The same file's crop areas (kelmDynCropMod, crop mode): lun_wtgcell of the
+  ! natural and crop landunits and the crop columns' col_wtlunit are the
+  ! model year's.
+  logical, public :: transient_crop = .false.
 
   ! ELM's create_crop_landunit (= use_crop in kELM), and kELM's switch to
   ! leave out zero-weight crop columns (crop plan §2.2). Set by kelmMod.

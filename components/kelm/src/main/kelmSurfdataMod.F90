@@ -227,6 +227,7 @@ module kelmSurfdataMod
   public :: kelm_read_surfdata_crop
   public :: kelm_read_landuse_years
   public :: kelm_read_landuse_pft
+  public :: kelm_read_landuse_crop     ! crop landunit, CFT and fertilizer at one time of it
   public :: kelm_read_landuse_harvest  ! the summed wood harvest rate at one time of it
 
 contains
@@ -1002,6 +1003,67 @@ contains
     call pio_closefile(ncid)
 
   end subroutine kelm_read_landuse_pft
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_read_landuse_crop(iulog, fname, gsize, cell_ids, nt, crop, cft, nfert, pfert)
+    !
+    ! !DESCRIPTION:
+    ! PCT_CROP (cell) and PCT_CFT, FERTNITRO_CFT, FERTPHOSP_CFT (cell, cft) at
+    ! time nt of flanduse_timeseries, as stored. The file need not hold the
+    ! fertilizer: absent, it is zero, as in ELM.
+    ! ELM: dyncropFileMod :: dyncrop_init, dyncrop_interp
+    !
+    implicit none
+    integer         , intent(in)  :: iulog
+    character(len=*), intent(in)  :: fname
+    integer         , intent(in)  :: gsize, nt
+    integer         , intent(in)  :: cell_ids(:)
+    real(r8)        , intent(out) :: crop(:), cft(:,:), nfert(:,:), pfert(:,:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status
+    integer :: no_extra(0)
+    character(len=*), parameter :: subname = 'kelm_read_landuse_crop'
+
+    if (.not. decomposed) call shr_sys_abort(subname//' ERROR: transient land use is not '// &
+         'supported in perf mode')
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    if (get_dimlen(ncid, fname, 'cft') /= ncft) &
+         call shr_sys_abort(subname//' ERROR: cft of '//trim(fname)//' does not match fsurdat')
+    if (.not. slowest_dim_is_time(ncid, fname, 'PCT_CROP')) &
+         call shr_sys_abort(subname//' ERROR: PCT_CROP has no time dimension on '//trim(fname))
+    call read_darray_real(ncid, fname, 'PCT_CROP', gsize, no_extra, cell_ids, crop, frame=nt)
+    call read_cft('PCT_CFT', cft, .true.)
+    call read_cft('FERTNITRO_CFT', nfert, .false.)
+    call read_cft('FERTPHOSP_CFT', pfert, .false.)
+    call free_iodescs()
+    call pio_closefile(ncid)
+
+  contains
+
+    subroutine read_cft(name, out, required)
+      character(len=*), intent(in)  :: name
+      real(r8)        , intent(out) :: out(:,:)
+      logical         , intent(in)  :: required
+      real(r8), allocatable :: buf(:)
+
+      if (.not. required) then
+         if (.not. has_var(ncid, name)) then
+            out = 0._r8
+            if (masterproc) write(iulog,*) subname,' WARNING: ',name,' NOT on ',trim(fname),', zero out'
+            return
+         end if
+      end if
+      if (.not. slowest_dim_is_time(ncid, fname, name)) &
+           call shr_sys_abort(subname//' ERROR: '//name//' has no time dimension on '//trim(fname))
+      allocate(buf(size(cell_ids)*ncft))
+      call read_darray_real(ncid, fname, name, gsize, (/ncft/), cell_ids, buf, frame=nt)
+      out = reshape(buf, (/size(cell_ids), ncft/))
+      deallocate(buf)
+    end subroutine read_cft
+
+  end subroutine kelm_read_landuse_crop
 
   !-----------------------------------------------------------------------
   subroutine kelm_read_landuse_harvest(fname, gsize, cell_ids, nt, harvest)

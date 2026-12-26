@@ -24,8 +24,10 @@ module kelmCropMod
   real(r8), public, allocatable :: fert_cft(:,:)    ! ELM: fert_cft, NFERT [gN/m2/yr]
   real(r8), public, allocatable :: fert_p_cft(:,:)  ! ELM: fert_p_cft, PFERT [gP/m2/yr]
   logical , public :: crop_weights_set = .false.
+  logical          :: irrigate_set = .false.        ! lnd_in's irrigate, for the yearly update
 
   public :: kelm_crop_weights_init
+  public :: kelm_crop_weights_update   ! the same from another year's areas
   public :: kelm_crop_clean
 
 contains
@@ -50,6 +52,7 @@ contains
                            fert_p_cft, errmsg)
     if (len_trim(errmsg) > 0) call shr_sys_abort(subname//'ERROR: '//trim(errmsg))
     crop_weights_set = .true.
+    irrigate_set = irrigate
 
     if (masterproc .and. ncells > 0) then
        write(logunit,*) subname,'irrigate = ',irrigate,'; cell 1 CFT weights after merge and fold:'
@@ -61,6 +64,23 @@ contains
        call shr_sys_flush(logunit)
     end if
   end subroutine kelm_crop_weights_init
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_crop_weights_update(pct_cft, nfert, pfert)
+    !
+    ! Transient land use: a new year's CFT weights and fertilizer.
+    ! ELM: dyncropFileMod :: dyncrop_interp (collapse_crop_types, collapse_crop_var)
+    !
+    implicit none
+    real(r8), intent(in) :: pct_cft(:,:), nfert(:,:), pfert(:,:)
+    character(len=256) :: errmsg
+    character(len=*), parameter :: subname = '(kelm_crop_weights_update) '
+
+    if (.not. crop_weights_set) call shr_sys_abort(subname//'ERROR: called before kelm_crop_weights_init')
+    call kelm_crop_weights(pftset, irrigate_set, size(pct_cft, 1), pct_cft, nfert, pfert, wt_cft, &
+                           fert_cft, fert_p_cft, errmsg)
+    if (len_trim(errmsg) > 0) call shr_sys_abort(subname//'ERROR: '//trim(errmsg))
+  end subroutine kelm_crop_weights_update
 
   !-----------------------------------------------------------------------
   subroutine kelm_crop_clean()

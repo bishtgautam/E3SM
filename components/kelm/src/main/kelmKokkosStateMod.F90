@@ -49,7 +49,7 @@ module kelmKokkosStateMod
                                lun_gridcell, lun_itype, col_landunit, &
                                col_itype, patch_column, patch_itype, &
                                istsoil, istcrop, isturb_tbd, isturb_hd, isturb_md, &
-                               patch_wtcol, lun_wtgcell, col_wtlunit, transient_pft
+                               patch_wtcol, lun_wtgcell, col_wtlunit, transient_pft, transient_crop
   use kelmSurfaceStateMod , only : surface_state_built, patch_lai, patch_sai, &
                                     patch_height_top, &
                                col_soil_color, col_albsat, col_albdry, col_pct_clay
@@ -1533,6 +1533,11 @@ contains
        if (lt /= istsoil .and. lt /= istcrop) act(kp) = 0
        if (patch_wtcol(p) <= 0.0_r8)          act(kp) = 0
        if (patch_itype(p) == 0)               act(kp) = 0
+       ! ELM: subgridWeightsMod :: is_active_c. A crop column without area is
+       ! inactive; kELM tells it apart only where areas change.
+       if (transient_crop .and. lt == istcrop) then
+          if (lun_wtgcell(col_landunit(c))*col_wtlunit(c) <= 0.0_r8) act(kp) = 0
+       end if
     end do
   end subroutine phen_active_mask
 
