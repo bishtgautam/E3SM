@@ -36,6 +36,7 @@ module kelm_cpl_indices
   integer, public :: index_x2l_Sa_shum     = 0  ! bottom atm level specific humidity (kg/kg)
   integer, public :: index_x2l_Sa_pbot     = 0  ! bottom atm level pressure (Pa)
   integer, public :: index_x2l_Sa_tbot     = 0  ! bottom atm level temperature (K)
+  integer, public :: index_x2l_Sa_co2diag  = 0  ! atmospheric CO2, diagnostic (ppmv); 0 if not configured
   integer, public :: index_x2l_Faxa_lwdn   = 0  ! downward longwave (W/m2)
   integer, public :: index_x2l_Faxa_rainc  = 0  ! convective rain (kg/m2/s)
   integer, public :: index_x2l_Faxa_rainl  = 0  ! large-scale rain (kg/m2/s)
@@ -128,6 +129,9 @@ contains
     call setx(x2l, 'Sa_shum'    , index_x2l_Sa_shum)
     call setx(x2l, 'Sa_pbot'    , index_x2l_Sa_pbot)
     call setx(x2l, 'Sa_tbot'    , index_x2l_Sa_tbot)
+    ! Optional, as in ELM: there only with flds_co2a, flds_co2b, flds_co2c or
+    ! flds_co2_dmsa. kelm_import requires it when kelm_co2_type = 'diagnostic'.
+    index_x2l_Sa_co2diag = mct_avect_indexra(x2l, 'Sa_co2diag', perrWith='quiet')
     call setx(x2l, 'Faxa_lwdn'  , index_x2l_Faxa_lwdn)
     call setx(x2l, 'Faxa_rainc' , index_x2l_Faxa_rainc)
     call setx(x2l, 'Faxa_rainl' , index_x2l_Faxa_rainl)

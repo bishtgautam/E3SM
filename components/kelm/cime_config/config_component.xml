@@ -45,6 +45,21 @@
       decomposition spinup.</desc>
   </entry>
 
+  <entry id="KELM_CO2_TYPE">
+    <type>char</type>
+    <valid_values>constant,diagnostic</valid_values>
+    <default_value>constant</default_value>
+    <values>
+      <value compset="20TR.*_DATM.*_KELM">diagnostic</value>
+    </values>
+    <group>run_component_kelm</group>
+    <file>env_run.xml</file>
+    <desc>Where kELM takes atmospheric CO2 from (ELM's ELM_CO2_TYPE).
+      constant: CCSM_CO2_PPMV everywhere. diagnostic: the field the
+      atmosphere sends (Sa_co2diag), which needs CCSM_BGC to be CO2A or
+      similar; 20TR compsets with DATM set both.</desc>
+  </entry>
+
   <entry id="ELM_USRDAT_NAME">
     <type>char</type>
     <default_value>UNSET</default_value>

@@ -38,6 +38,8 @@ module kelmForcingMod
   real(r8), public, pointer :: forc_shum(:)  => null()  ! specific humidity (kg/kg)
   real(r8), public, pointer :: forc_pbot(:)  => null()  ! pressure (Pa)
   real(r8), public, pointer :: forc_tbot(:)  => null()  ! temperature (K)
+  ! CO2 mole fraction (ppmv): Sa_co2diag, associated only with co2_from_cpl
+  real(r8), public, pointer :: forc_co2(:)   => null()
 
   !--------------------------------------------------------------------------
   ! Fluxes onto the surface
@@ -68,10 +70,11 @@ module kelmForcingMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_forcing_init(ncells)
+  subroutine kelm_forcing_init(ncells, co2_from_cpl)
     !
     implicit none
     integer, intent(in) :: ncells
+    logical, intent(in) :: co2_from_cpl   ! kelm_co2_type = 'diagnostic'
 
     ncells_f = ncells
 
@@ -82,6 +85,10 @@ contains
              forc_snowc(ncells), forc_snowl(ncells), forc_swndr(ncells), &
              forc_swvdr(ncells), forc_swndf(ncells), forc_swvdf(ncells))
     allocate(forc_aer(ncells, nforcaer))
+    if (co2_from_cpl) then
+       allocate(forc_co2(ncells))
+       forc_co2 = 0.0_r8
+    end if
 
     forc_z = 0.0_r8; forc_topo = 0.0_r8; forc_u = 0.0_r8; forc_v = 0.0_r8
     forc_ptem = 0.0_r8; forc_shum = 0.0_r8; forc_pbot = 0.0_r8; forc_tbot = 0.0_r8
@@ -113,6 +120,12 @@ contains
        call shr_sys_abort('(kelm_import) ERROR: coupler indices not set')
     end if
 
+    if (associated(forc_co2) .and. index_x2l_Sa_co2diag == 0) then
+       ! ELM: lnd_import's endrun for co2_type = 'diagnostic'
+       call shr_sys_abort("(kelm_import) ERROR: kelm_co2_type = 'diagnostic' needs Sa_co2diag "// &
+            'from the coupler (CCSM_BGC = CO2A or similar)')
+    end if
+
     do g = 1, ncells_f
        forc_z(g)     = x2l%rAttr(index_x2l_Sa_z      , g)
        forc_topo(g)  = x2l%rAttr(index_x2l_Sa_topo   , g)
@@ -122,6 +135,7 @@ contains
        forc_shum(g)  = x2l%rAttr(index_x2l_Sa_shum   , g)
        forc_pbot(g)  = x2l%rAttr(index_x2l_Sa_pbot   , g)
        forc_tbot(g)  = x2l%rAttr(index_x2l_Sa_tbot   , g)
+       if (associated(forc_co2)) forc_co2(g) = x2l%rAttr(index_x2l_Sa_co2diag, g)
        forc_lwrad(g) = x2l%rAttr(index_x2l_Faxa_lwdn , g)
        forc_rainc(g) = x2l%rAttr(index_x2l_Faxa_rainc, g)
        forc_rainl(g) = x2l%rAttr(index_x2l_Faxa_rainl, g)
@@ -174,6 +188,8 @@ contains
     write(logunit,*) subname,'  pbot  range ',minval(forc_pbot) ,maxval(forc_pbot)
     write(logunit,*) subname,'  shum  range ',minval(forc_shum) ,maxval(forc_shum)
     write(logunit,*) subname,'  lwdn  range ',minval(forc_lwrad),maxval(forc_lwrad)
+    if (associated(forc_co2)) &
+         write(logunit,*) subname,'  co2   range ',minval(forc_co2),maxval(forc_co2)
     write(logunit,*) subname,'  swvdr range ',minval(forc_swvdr),maxval(forc_swvdr)
     write(logunit,*) subname,'  rain  range ', &
          minval(forc_rainc+forc_rainl),maxval(forc_rainc+forc_rainl)
@@ -202,6 +218,7 @@ contains
     if (associated(forc_shum))  deallocate(forc_shum)
     if (associated(forc_pbot))  deallocate(forc_pbot)
     if (associated(forc_tbot))  deallocate(forc_tbot)
+    if (associated(forc_co2))   deallocate(forc_co2)
     if (associated(forc_lwrad)) deallocate(forc_lwrad)
     if (associated(forc_rainc)) deallocate(forc_rainc)
     if (associated(forc_rainl)) deallocate(forc_rainl)

@@ -203,6 +203,10 @@ module kelmMod
   ! Atmospheric CO2 [ppmv]. ELM takes this from its own namelist with
   ! co2_type = 'constant'; the I1850 twin uses 284.7.
   real(r8), public :: kelm_co2_ppmv = 284.7_r8
+  ! ELM's co2_type: 'constant' (kelm_co2_ppmv everywhere) or 'diagnostic'
+  ! (each cell's Sa_co2diag from the coupler; the 20TR compsets). ELM's
+  ! 'prognostic' is not supported.
+  character(len=16), public :: kelm_co2_type = 'constant'
   character(len=256), public :: fsurdat    = ' '
   ! SNICAR lookup tables. Both must be set for SNICAR to run; leave either
   ! blank and snow albedo stays at the cold-start 0.6 constant, which is
@@ -373,7 +377,7 @@ contains
                             kelm_check_boundary, kelm_check_soft_fail, &
                             kelm_stage2_snapshot, fparamfile, kelm_do_albedo, &
                             kelm_stomata_closed, kelm_do_photosynthesis, &
-                            kelm_co2_ppmv, fsnowoptics, fsnowaging, finidat, &
+                            kelm_co2_ppmv, kelm_co2_type, fsnowoptics, fsnowaging, finidat, &
                             kelm_hist_fincl, kelm_hist_fincl2, kelm_nrevsn, kelm_timer_level, &
                             kelm_kernel_reports, use_top_solar_rad, use_finetop_rad, &
                             albice, use_modified_infil, run_zero_weight_urban, kelm_hist_off, &
@@ -409,6 +413,7 @@ contains
     kelm_stomata_closed  = .false.
     kelm_do_photosynthesis = .true.
     kelm_co2_ppmv        = 284.7_r8
+    kelm_co2_type        = 'constant'
     kelm_hist_fincl      = ' '
     kelm_hist_fincl2     = ' '
     kelm_hist_empty_htapes = .false.
@@ -474,6 +479,11 @@ contains
     call mpi_bcast (kelm_stomata_closed   , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_do_photosynthesis, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_co2_ppmv         , 1, MPI_REAL8  , 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_co2_type, len(kelm_co2_type), MPI_CHARACTER, 0, mpicom_lnd, ier)
+    if (trim(kelm_co2_type) /= 'constant' .and. trim(kelm_co2_type) /= 'diagnostic') then
+       call shr_sys_abort(subname//"ERROR: kelm_co2_type must be 'constant' or 'diagnostic', not '"// &
+            trim(kelm_co2_type)//"'")
+    end if
     call mpi_bcast (kelm_timer_level      , 1, MPI_INTEGER, 0, mpicom_lnd, ier)
     call mpi_bcast (use_top_solar_rad     , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (use_finetop_rad       , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
@@ -533,6 +543,7 @@ contains
        write(logunit,*) '   kelm_do_albedo       = ', kelm_do_albedo
        write(logunit,*) '   albice               = ', albice
        write(logunit,*) '   kelm_do_photosynthesis = ', kelm_do_photosynthesis
+       write(logunit,*) '   kelm_co2_type          = ', trim(kelm_co2_type)
        write(logunit,*) '   use_top_solar_rad      = ', use_top_solar_rad
        write(logunit,*) '   use_finetop_rad        = ', use_finetop_rad
        write(logunit,*) '   kelm_modal_aer         = ', kelm_modal_aer
@@ -694,7 +705,7 @@ contains
        cell_lon(i) = lonc_g(natural_id_cells_owned(i))
     end do
 
-    call kelm_forcing_init(num_cells_owned)
+    call kelm_forcing_init(num_cells_owned, co2_from_cpl=(trim(kelm_co2_type) == 'diagnostic'))
 
     !-----------------------------------------------------------------------
     ! Surface dataset.
