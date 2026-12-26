@@ -227,6 +227,7 @@ module kelmSurfdataMod
   public :: kelm_read_surfdata_crop
   public :: kelm_read_landuse_years
   public :: kelm_read_landuse_pft
+  public :: kelm_read_landuse_harvest  ! the summed wood harvest rate at one time of it
 
 contains
 
@@ -1001,6 +1002,44 @@ contains
     call pio_closefile(ncid)
 
   end subroutine kelm_read_landuse_pft
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_read_landuse_harvest(fname, gsize, cell_ids, nt, harvest)
+    !
+    ! !DESCRIPTION:
+    ! The wood harvest rate [1/yr] at time nt of flanduse_timeseries: the sum
+    ! of the five harvest types, in ELM's order.
+    ! ELM: dynHarvestMod :: harvest_varnames, summed as CNHarvest does
+    !
+    implicit none
+    character(len=*), intent(in)  :: fname
+    integer         , intent(in)  :: gsize, nt
+    integer         , intent(in)  :: cell_ids(:)
+    real(r8)        , intent(out) :: harvest(:)
+    !
+    type(file_desc_t) :: ncid
+    integer :: status, i
+    integer :: no_extra(0)
+    real(r8), allocatable :: buf(:)
+    character(len=11), parameter :: names(5) = [character(len=11) :: &
+         'HARVEST_VH1', 'HARVEST_VH2', 'HARVEST_SH1', 'HARVEST_SH2', 'HARVEST_SH3']
+    character(len=*), parameter :: subname = 'kelm_read_landuse_harvest'
+
+    status = pio_openfile(pio_subsystem, ncid, io_type, trim(fname), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort(subname//' ERROR: cannot open '//trim(fname))
+    allocate(buf(size(cell_ids)))
+    harvest = 0._r8
+    do i = 1, size(names)
+       if (.not. slowest_dim_is_time(ncid, fname, trim(names(i)))) &
+            call shr_sys_abort(subname//' ERROR: '//trim(names(i))//' has no time dimension on '//trim(fname))
+       call read_darray_real(ncid, fname, trim(names(i)), gsize, no_extra, cell_ids, buf, frame=nt)
+       harvest = harvest + buf
+    end do
+    deallocate(buf)
+    call free_iodescs()
+    call pio_closefile(ncid)
+
+  end subroutine kelm_read_landuse_harvest
 
   !-----------------------------------------------------------------------
   subroutine read_gc_real2d_opt(iulog, ncid, fname, varname, ngrid, nsecond, cell_ids, out)

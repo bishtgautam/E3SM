@@ -538,9 +538,9 @@ contains
     if (len_trim(flanduse_timeseries) > 0) then
        if (len_trim(fsurdat) == 0) &
           call shr_sys_abort(subname//' ERROR: flanduse_timeseries needs fsurdat')
-       if (kelm_use_bgc .or. kelm_use_crop .or. use_single_pft) &
-          call shr_sys_abort(subname//' ERROR: flanduse_timeseries is supported in SP mode only, '// &
-               'without kelm_use_bgc, kelm_use_crop or use_single_pft')
+       if (kelm_use_crop .or. use_single_pft) &
+          call shr_sys_abort(subname//' ERROR: flanduse_timeseries is not supported with '// &
+               'kelm_use_crop or use_single_pft')
     end if
     if (use_top_solar_rad .and. use_finetop_rad) then
        call shr_sys_abort(subname//' ERROR: use_finetop_rad and use_top_solar_rad '// &
@@ -771,7 +771,7 @@ contains
        if (len_trim(flanduse_timeseries) > 0) then
           if (.not. present(tod)) call shr_sys_abort(subname//' ERROR: transient land use needs tod')
           call kelm_dynpft_init(logunit, flanduse_timeseries, num_cells_grid, &
-                                natural_id_cells_owned, hist_year, month, day, tod)
+                                natural_id_cells_owned, hist_year, month, day, tod, kelm_use_bgc)
        end if
        ! ELM's subgrid summary (decompInitMod.F90), for the lines kELM has:
        ! no topounits, cohorts, clumps or per-level gsMaps.

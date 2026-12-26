@@ -360,12 +360,15 @@ if ($LND_GRID eq "null") {
         die "$ProgName - ERROR: kelm_use_crop needs kelm_use_bgc (ELM's use_crop needs use_cn)\n";
     }
     if ($use_bgc) {
+        # A 20TR compset is ELM's 20thC_transient: ndep and popdens follow the
+        # model year (ndep 1850-2005, popdens 1850-2010).
         my $sim_year = 1850;
+        my $transient = (defined $xmlvars{'COMPSET'} && $xmlvars{'COMPSET'} =~ /^20TR_/);
         if (defined $xmlvars{'COMPSET'} && $xmlvars{'COMPSET'} =~ /^(\d{4})_/) {
             $sim_year = $1;
         }
         if ($sim_year != 1850 && $sim_year != 2000) {
-            die "$ProgName - ERROR: kELM BGC supports 1850 and 2000 compsets, not $xmlvars{'COMPSET'}\n";
+            die "$ProgName - ERROR: kELM BGC supports 1850, 2000 and 20TR compsets, not $xmlvars{'COMPSET'}\n";
         }
         my %nn_grids = map { $_ => 1 } qw(1x1_brazil 1x1_mexicocityMEX 1x1_vancouverCAN
                                           1x1_urbanc_alpha 1x1_camdenNJ 1x1_asphaltjungleNJ
@@ -380,7 +383,8 @@ if ($LND_GRID eq "null") {
         add_default($nl, 'kelm_modal_aer', 'val'=>'.true.');
         add_default($nl, 'stream_fldfilename_ndep');
         add_default($nl, 'stream_year_first_ndep', 'val'=>$sim_year);
-        add_default($nl, 'stream_year_last_ndep', 'val'=>$sim_year);
+        add_default($nl, 'stream_year_last_ndep', 'val'=>($transient ? 2005 : $sim_year));
+        add_default($nl, 'model_year_align_ndep', 'val'=>1850) if ($transient);
         add_default($nl, 'ndepmapalgo', 'val'=>$mapalgo);
         add_default($nl, 'stream_fldfilename_pdep');
         add_default($nl, 'stream_year_first_pdep', 'val'=>2000);
@@ -388,7 +392,8 @@ if ($LND_GRID eq "null") {
         add_default($nl, 'pdepmapalgo', 'val'=>$mapalgo);
         add_default($nl, 'stream_fldfilename_popdens');
         add_default($nl, 'stream_year_first_popdens', 'val'=>1850);
-        add_default($nl, 'stream_year_last_popdens', 'val'=>1850);
+        add_default($nl, 'stream_year_last_popdens', 'val'=>($transient ? 2010 : 1850));
+        add_default($nl, 'model_year_align_popdens', 'val'=>1850) if ($transient);
         add_default($nl, 'popdensmapalgo', 'val'=>$mapalgo);
         add_default($nl, 'stream_fldfilename_lightng');
         add_default($nl, 'stream_year_first_lightng', 'val'=>1);
