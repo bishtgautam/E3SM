@@ -117,6 +117,7 @@ module  PhotosynthesisMod
   ! rssun_iter(:,1)/rssha_iter(:,1), so the record set stays self-consistent.
   integer, save :: diag_last_ts_sun = -1
   integer, save :: diag_last_ts_sha = -1
+  integer, save :: diag_last_ts_phs = -1   ! PhotosynthesisHydraulicStress
 
 
 contains
@@ -1814,6 +1815,7 @@ contains
     use elm_varpar        , only : nlevsoi
     use pftvarcon         , only : vcmax_np1, vcmax_np2, vcmax_np3, vcmax_np4, jmax_np1, jmax_np2, jmax_np3
     use ColumnType        , only : col_pp
+    use ElmDiagnostics    , only : diag_enabled, diag_timestep
 
     !
     ! !ARGUMENTS:
@@ -2001,6 +2003,7 @@ contains
     real(r8) , pointer :: gs_mol_sha      (:,:) ! shaded leaf stomatal conductance (umol H2O/m**2/s)
     real(r8) , pointer :: vegwp           (:,:) ! vegetation water matric potential (mm)
 
+    logical  :: diag_capture             ! record this call for the kELM replay
     real(r8) :: sum_nscaler
     real(r8) :: total_lai
     integer  :: nptreemax
@@ -2138,6 +2141,17 @@ contains
       ! Photosynthesis and stomatal conductance parameters, from:
       ! Bonan et al (2011) JGR, 116, doi:10.1029/2010JG001593
       !==============================================================================!
+      ! Diagnostic capture for the kELM replay: the first call of each timestep,
+      ! as for Photosynthesis (see diag_last_ts_* above).
+      diag_capture = .false.
+      if (diag_enabled) diag_capture = (diag_timestep /= diag_last_ts_phs)
+      if (diag_capture) then
+         diag_last_ts_phs = diag_timestep
+         call PhsDiagInputs(bounds, fn, filterp, esat_tv, eair, oair, cair, rb, &
+              dayl_factor, qsatl, qaf, soilstate_inst, surfalb_inst, solarabs_inst, &
+              canopystate_inst)
+      end if
+
       ! calculate root-soil interface conductance
       do f = 1, fn
          p = filterp(f)
@@ -2872,6 +2886,9 @@ contains
          end if
 
       end do
+
+      if (diag_capture) call PhsDiagOutputs(bounds, bsun, bsha, btran, soilstate_inst, &
+           canopystate_inst, photosyns_inst)
 
     end associate
 
@@ -4163,5 +4180,173 @@ contains
     end associate
 
   end function d1plc
+
+  !--------------------------------------------------------------------------------
+  subroutine PhsDiagPar(label, par, bounds)
+    ! !DESCRIPTION: Record a PFT parameter broadcast to patches (kELM replay).
+    use ElmDiagnostics, only : diag_snapshot_1d
+    character(len=*) , intent(in) :: label
+    real(r8)         , intent(in) :: par(0:)
+    type(bounds_type), intent(in) :: bounds
+    real(r8) :: dbuf(bounds%begp:bounds%endp)
+    integer  :: p
+    do p = bounds%begp, bounds%endp
+       dbuf(p) = par(veg_pp%itype(p))
+    end do
+    call diag_snapshot_1d('phs_par:'//label, dbuf, bounds%endp-bounds%begp+1)
+  end subroutine PhsDiagPar
+
+  !--------------------------------------------------------------------------------
+  subroutine PhsDiagInputs(bounds, fn, filterp, esat_tv, eair, oair, cair, rb, &
+       dayl_factor, qsatl, qaf, soilstate_inst, surfalb_inst, solarabs_inst, canopystate_inst)
+    ! !DESCRIPTION: Record what PhotosynthesisHydraulicStress reads (kELM replay).
+    ! Every record is indexed by patch; column and topounit fields are broadcast.
+    use elm_varpar     , only : nlevsoi
+    use ColumnType     , only : col_pp
+    use ElmDiagnostics , only : diag_snapshot_1d, diag_snapshot_2d, diag_snapshot_int_1d
+    type(bounds_type)      , intent(in) :: bounds
+    integer                , intent(in) :: fn, filterp(fn)
+    real(r8)               , intent(in) :: esat_tv(bounds%begp:), eair(bounds%begp:)
+    real(r8)               , intent(in) :: oair(bounds%begp:), cair(bounds%begp:), rb(bounds%begp:)
+    real(r8)               , intent(in) :: dayl_factor(bounds%begp:), qsatl(bounds%begp:), qaf(bounds%begp:)
+    type(soilstate_type)   , intent(in) :: soilstate_inst
+    type(surfalb_type)     , intent(in) :: surfalb_inst
+    type(solarabs_type)    , intent(in) :: solarabs_inst
+    type(canopystate_type) , intent(in) :: canopystate_inst
+    real(r8) :: d1(bounds%begp:bounds%endp), d2(bounds%begp:bounds%endp)
+    real(r8) :: s(bounds%begp:bounds%endp, nlevsoi, 5), v(bounds%begp:bounds%endp, nvegwcs, 3)
+    integer  :: ib(bounds%begp:bounds%endp)
+    integer  :: p, c, f, np, b, e
+
+    b = bounds%begp; e = bounds%endp; np = e - b + 1
+
+    ib(:) = 0
+    do f = 1, fn
+       ib(filterp(f)) = 1
+    end do
+    call diag_snapshot_int_1d('phs_in:filterp', ib, np)
+    do p = b, e
+       ib(p) = veg_pp%itype(p)
+    end do
+    call diag_snapshot_int_1d('phs_in:itype', ib, np)
+    do p = b, e
+       ib(p) = surfalb_inst%nrad_patch(p)
+    end do
+    call diag_snapshot_int_1d('phs_in:nrad', ib, np)
+
+    call diag_snapshot_1d('phs_in:esat_tv', esat_tv, np)
+    call diag_snapshot_1d('phs_in:eair', eair, np)
+    call diag_snapshot_1d('phs_in:oair', oair, np)
+    call diag_snapshot_1d('phs_in:cair', cair, np)
+    call diag_snapshot_1d('phs_in:rb', rb, np)
+    call diag_snapshot_1d('phs_in:dayl_factor', dayl_factor, np)
+    call diag_snapshot_1d('phs_in:qsatl', qsatl, np)
+    call diag_snapshot_1d('phs_in:qaf', qaf, np)
+    call diag_snapshot_1d('phs_in:t_veg', veg_es%t_veg(b:e), np)
+    call diag_snapshot_1d('phs_in:t10', veg_es%t_a10(b:e), np)
+    call diag_snapshot_1d('phs_in:tgcm', veg_es%thm(b:e), np)
+    do p = b, e
+       d1(p) = top_as%pbot(veg_pp%topounit(p))
+       d2(p) = top_as%rhobot(veg_pp%topounit(p))
+    end do
+    call diag_snapshot_1d('phs_in:forc_pbot', d1, np)
+    call diag_snapshot_1d('phs_in:forc_rho', d2, np)
+    call diag_snapshot_1d('phs_in:parsun_z', solarabs_inst%parsun_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_in:parsha_z', solarabs_inst%parsha_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_in:laisun_z', canopystate_inst%laisun_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_in:laisha_z', canopystate_inst%laisha_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_in:vcmaxcintsun', surfalb_inst%vcmaxcintsun_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:vcmaxcintsha', surfalb_inst%vcmaxcintsha_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:laisun', canopystate_inst%laisun_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:laisha', canopystate_inst%laisha_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:elai', canopystate_inst%elai_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:esai', canopystate_inst%esai_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:tlai', canopystate_inst%tlai_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:tsai', canopystate_inst%tsai_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:htop', canopystate_inst%htop_patch(b:e), np)
+    call diag_snapshot_1d('phs_in:fdry', veg_ws%fdry(b:e), np)
+    call diag_snapshot_2d('phs_in:vegwp', canopystate_inst%vegwp_patch(b:e,1:nvegwcs), np, nvegwcs)
+    call diag_snapshot_2d('phs_in:rootfr', soilstate_inst%rootfr_patch(b:e,1:nlevsoi), np, nlevsoi)
+
+    do p = b, e
+       c = veg_pp%column(p)
+       s(p,:,1) = soilstate_inst%smp_l_col(c,1:nlevsoi)
+       s(p,:,2) = soilstate_inst%hk_l_col(c,1:nlevsoi)
+       s(p,:,3) = soilstate_inst%hksat_col(c,1:nlevsoi)
+       s(p,:,4) = col_pp%z(c,1:nlevsoi)
+       s(p,:,5) = col_pp%dz(c,1:nlevsoi)
+       v(p,:,1) = params_inst%kmax(veg_pp%itype(p),:)
+       v(p,:,2) = params_inst%psi50(veg_pp%itype(p),:)
+       v(p,:,3) = params_inst%ck(veg_pp%itype(p),:)
+    end do
+    call diag_snapshot_2d('phs_in:smp', s(:,:,1), np, nlevsoi)
+    call diag_snapshot_2d('phs_in:hk', s(:,:,2), np, nlevsoi)
+    call diag_snapshot_2d('phs_in:hksat', s(:,:,3), np, nlevsoi)
+    call diag_snapshot_2d('phs_in:z', s(:,:,4), np, nlevsoi)
+    call diag_snapshot_2d('phs_in:dz', s(:,:,5), np, nlevsoi)
+    call diag_snapshot_2d('phs_par:kmax', v(:,:,1), np, nvegwcs)
+    call diag_snapshot_2d('phs_par:psi50', v(:,:,2), np, nvegwcs)
+    call diag_snapshot_2d('phs_par:ck', v(:,:,3), np, nvegwcs)
+    call PhsDiagPar('krmax', params_inst%krmax, bounds)
+    call PhsDiagPar('froot_leaf', veg_vp%froot_leaf, bounds)
+    call PhsDiagPar('root_radius', veg_vp%root_radius, bounds)
+    call PhsDiagPar('root_density', veg_vp%root_density, bounds)
+    call PhsDiagPar('c3psn', veg_vp%c3psn, bounds)
+    call PhsDiagPar('leafcn', veg_vp%leafcn, bounds)
+    call PhsDiagPar('flnr', veg_vp%flnr, bounds)
+    call PhsDiagPar('fnitr', veg_vp%fnitr, bounds)
+    call PhsDiagPar('slatop', veg_vp%slatop, bounds)
+    call PhsDiagPar('qe', veg_vp%qe, bounds)
+    call PhsDiagPar('theta_cj', veg_vp%theta_cj, bounds)
+    call PhsDiagPar('bbbopt', veg_vp%bbbopt, bounds)
+    call PhsDiagPar('mbbopt', veg_vp%mbbopt, bounds)
+    call PhsDiagPar('fnr', veg_vp%fnr, bounds)
+    call PhsDiagPar('act25', veg_vp%act25, bounds)
+    call PhsDiagPar('kcha', veg_vp%kcha, bounds)
+    call PhsDiagPar('koha', veg_vp%koha, bounds)
+    call PhsDiagPar('cpha', veg_vp%cpha, bounds)
+    call PhsDiagPar('vcmaxha', veg_vp%vcmaxha, bounds)
+    call PhsDiagPar('jmaxha', veg_vp%jmaxha, bounds)
+    call PhsDiagPar('tpuha', veg_vp%tpuha, bounds)
+    call PhsDiagPar('lmrha', veg_vp%lmrha, bounds)
+    call PhsDiagPar('vcmaxhd', veg_vp%vcmaxhd, bounds)
+    call PhsDiagPar('jmaxhd', veg_vp%jmaxhd, bounds)
+    call PhsDiagPar('tpuhd', veg_vp%tpuhd, bounds)
+    call PhsDiagPar('lmrhd', veg_vp%lmrhd, bounds)
+    call PhsDiagPar('lmrse', veg_vp%lmrse, bounds)
+  end subroutine PhsDiagInputs
+
+  !--------------------------------------------------------------------------------
+  subroutine PhsDiagOutputs(bounds, bsun, bsha, btran, soilstate_inst, canopystate_inst, photosyns_inst)
+    ! !DESCRIPTION: Record what PhotosynthesisHydraulicStress computes (kELM replay).
+    use elm_varpar     , only : nlevsoi
+    use ElmDiagnostics , only : diag_snapshot_1d, diag_snapshot_2d
+    type(bounds_type)      , intent(in) :: bounds
+    real(r8)               , intent(in) :: bsun(bounds%begp:), bsha(bounds%begp:), btran(bounds%begp:)
+    type(soilstate_type)   , intent(in) :: soilstate_inst
+    type(canopystate_type) , intent(in) :: canopystate_inst
+    type(photosyns_type)   , intent(in) :: photosyns_inst
+    integer  :: np, b, e
+
+    b = bounds%begp; e = bounds%endp; np = e - b + 1
+    call diag_snapshot_2d('phs_out:k_soil_root', soilstate_inst%k_soil_root_patch(b:e,1:nlevsoi), np, nlevsoi)
+    call diag_snapshot_2d('phs_out:vegwp', canopystate_inst%vegwp_patch(b:e,1:nvegwcs), np, nvegwcs)
+    call diag_snapshot_1d('phs_out:bsun', bsun, np)
+    call diag_snapshot_1d('phs_out:bsha', bsha, np)
+    call diag_snapshot_1d('phs_out:btran', btran, np)
+    call diag_snapshot_1d('phs_out:qflx_tran_veg', veg_wf%qflx_tran_veg(b:e), np)
+    call diag_snapshot_1d('phs_out:rssun', photosyns_inst%rssun_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:rssha', photosyns_inst%rssha_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:psnsun', photosyns_inst%psnsun_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:psnsha', photosyns_inst%psnsha_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:lmrsun', photosyns_inst%lmrsun_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:lmrsha', photosyns_inst%lmrsha_patch(b:e), np)
+    call diag_snapshot_1d('phs_out:cisun_z', photosyns_inst%cisun_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_out:cisha_z', photosyns_inst%cisha_z_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_out:gs_mol_sun', photosyns_inst%gs_mol_sun_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_out:gs_mol_sha', photosyns_inst%gs_mol_sha_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_out:an_sun', photosyns_inst%an_sun_patch(b:e,1), np)
+    call diag_snapshot_1d('phs_out:an_sha', photosyns_inst%an_sha_patch(b:e,1), np)
+  end subroutine PhsDiagOutputs
 
 end module PhotosynthesisMod
