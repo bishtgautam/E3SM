@@ -466,6 +466,33 @@ Results: `plans/2026-12-26-transient-crop-plan.md`. Durable facts:
 - **DATM takes a forcing grid under 6.35 degrees of latitude for radians**
   (`shr_map_checkRad`) and aborts: cut forcing to a taller window than that.
 
+## Plant hydraulics (since 2026-12-27)
+
+`kelm_use_hydrstress` (default off), ELM's `use_hydrstress`. SP mode only: it
+aborts with `kelm_use_bgc`, and without `kelm_do_photosynthesis`. Results:
+`plans/2026-12-27-plant-hydraulics-plan.md`. Durable facts:
+
+- **Needs a parameter file with `krmax`, `kmax`, `psi50`, `ck`**:
+  `clm_params_c180301_phs.nc`; the default `clm_params_c180301.nc` has none.
+- **State**: `vegwp` per patch (sunlit leaf, shaded leaf, xylem, root) and, per
+  column, the `smp_l` and `hk_l` of the last soil water solve, which the next
+  canopy solve reads. Allocated only when on, so the restart file is unchanged
+  when off. `kELMSetUseHydrStress` must come before the finidat and restart
+  reads and `kelm_hist_init`.
+- **Cold start**: soil water 0.70 of porosity, not 0.15 (as in ELM). Do not
+  compare a PHS run with a PHS-off run as if they started alike.
+- **`btran` is an output here**, not an input: root stress leaves it 0 and the
+  hydraulics solve sets it. `btran2` is as ever.
+- **ELM quirks kept**: `VEGWP` history averages over all landunits, so lake,
+  urban and glacier enter as the cold-start constant -2.5e4 mm; potentials reach
+  -2e7 mm where the soil is frozen; soybean conductance scaling.
+- **The replay does not catch** a change to the `bsun`/`bsha` < 0.01 cut or to
+  `TOLDX` (tried by mutation): check those two by reading.
+- **ELM finidat**: `vegwp`, `SMP`, `HK` are read when present, else -2.5e4 mm,
+  -1000 mm and 0. The water table and canopy-layer fields of a finidat are
+  restored only with BGC, with or without PHS, so an SP run from an ELM finidat
+  has near-zero drainage and no sunlit leaf area until its first albedo step.
+
 ## The subgrid history tape (h1, since 2026-12-22)
 
 `kelm_hist_fincl2 = 'GPP,TLAI,...'` writes `<case>.kelm.h1.*.nc`, ELM's tape 2
