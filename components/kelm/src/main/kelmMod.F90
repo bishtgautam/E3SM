@@ -72,6 +72,7 @@ module kelmMod
   use kelmRootMod           , only : kelm_root_init, &
                                       kelm_root_clean, root_built
   use kelmPhotosynMod     , only : kelm_photosyn_init, kelm_photosyn_seed, &
+                                    kelm_hydrstress_init, kelm_hydrstress_apply_finidat, &
                                     photosyn_built, &
                                     kelm_push_photosyn_statics, t10_period
   use kelmSurfaceAlbedoMod, only : &
@@ -204,6 +205,10 @@ module kelmMod
   ! On by default, like kelm_do_albedo. Requires kelm_do_albedo (vcmaxcint
   ! is SurfaceAlbedo's output) and fparamfile, both checked at init.
   logical, public :: kelm_do_photosynthesis = .true.
+  ! Plant hydraulics (ELM use_hydrstress): stomata and plant water potential
+  ! solved together. SP mode only so far. Needs kelm_do_photosynthesis and a
+  ! parameter file with krmax, kmax, psi50 and ck.
+  logical, public :: kelm_use_hydrstress = .false.
   ! Atmospheric CO2 [ppmv]. ELM takes this from its own namelist with
   ! co2_type = 'constant'; the I1850 twin uses 284.7.
   real(r8), public :: kelm_co2_ppmv = 284.7_r8
@@ -386,7 +391,7 @@ contains
     namelist /kelm_inparm/ do_kelm, fatmlndfrc, fsurdat, flanduse_timeseries, &
                             kelm_check_boundary, kelm_check_soft_fail, &
                             kelm_stage2_snapshot, fparamfile, kelm_do_albedo, &
-                            kelm_stomata_closed, kelm_do_photosynthesis, &
+                            kelm_stomata_closed, kelm_do_photosynthesis, kelm_use_hydrstress, &
                             kelm_co2_ppmv, kelm_co2_type, fsnowoptics, fsnowaging, finidat, &
                             kelm_hist_fincl, kelm_hist_fincl2, kelm_nrevsn, kelm_timer_level, &
                             kelm_kernel_reports, use_top_solar_rad, use_finetop_rad, &
@@ -423,6 +428,7 @@ contains
     albice               = (/ 0.60_r8, 0.40_r8 /)
     kelm_stomata_closed  = .false.
     kelm_do_photosynthesis = .true.
+    kelm_use_hydrstress  = .false.
     kelm_co2_ppmv        = 284.7_r8
     kelm_co2_type        = 'constant'
     kelm_hist_fincl      = ' '
@@ -490,6 +496,7 @@ contains
     call mpi_bcast (albice                , 2, MPI_REAL8  , 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_stomata_closed   , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_do_photosynthesis, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    call mpi_bcast (kelm_use_hydrstress   , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_co2_ppmv         , 1, MPI_REAL8  , 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_co2_type, len(kelm_co2_type), MPI_CHARACTER, 0, mpicom_lnd, ier)
     if (trim(kelm_co2_type) /= 'constant' .and. trim(kelm_co2_type) /= 'diagnostic') then
@@ -522,6 +529,10 @@ contains
     call mpi_bcast (kelm_use_crop         , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (irrigate              , 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     call mpi_bcast (kelm_crop_skip_zero_weight, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
+    if (kelm_use_hydrstress .and. .not. kelm_do_photosynthesis) &
+       call shr_sys_abort(subname//' ERROR: kelm_use_hydrstress needs kelm_do_photosynthesis')
+    if (kelm_use_hydrstress .and. kelm_use_bgc) &
+       call shr_sys_abort(subname//' ERROR: kelm_use_hydrstress is not supported with kelm_use_bgc yet')
     if (kelm_use_crop .and. .not. kelm_use_bgc) &
        call shr_sys_abort(subname//' ERROR: kelm_use_crop needs kelm_use_bgc (as ELM use_crop needs use_cn)')
     if (irrigate .and. .not. kelm_use_crop) &
@@ -566,6 +577,7 @@ contains
        write(logunit,*) '   kelm_do_albedo       = ', kelm_do_albedo
        write(logunit,*) '   albice               = ', albice
        write(logunit,*) '   kelm_do_photosynthesis = ', kelm_do_photosynthesis
+       write(logunit,*) '   kelm_use_hydrstress    = ', kelm_use_hydrstress
        write(logunit,*) '   kelm_co2_type          = ', trim(kelm_co2_type)
        write(logunit,*) '   use_top_solar_rad      = ', use_top_solar_rad
        write(logunit,*) '   use_finetop_rad        = ', use_finetop_rad
@@ -941,7 +953,7 @@ contains
        ! Soil hydraulic properties: derived from surfdata texture here, then
        ! pushed. Eight kernels read these, and none of them can run until
        ! they are real rather than zero.
-       call kelm_soil_prop_init(logunit)
+       call kelm_soil_prop_init(logunit, kelm_use_hydrstress)
        call kelm_kokkos_seed_soil_properties(kelm_state, logunit)
        ! The lake surface (plan Stage 6.5): after the soil grid, which it
        ! shares, and the packed natural maps, through which it reads forcing.
@@ -970,7 +982,7 @@ contains
        ! Root profile. Needs the PFT parameters and the soil grid, so it comes
        ! after both. btran itself is per-step and is computed in kelm_run.
        if (len_trim(fparamfile) > 0) then
-          call kelm_read_pftcon(logunit, fparamfile)
+          call kelm_read_pftcon(logunit, fparamfile, kelm_use_hydrstress)
           call kelm_kokkos_seed_pftpar(kelm_state, logunit)
           call kelm_root_init(logunit)
        end if
@@ -1002,6 +1014,9 @@ contains
                   'requires kelm_do_albedo -- vcmaxcintsun/sha are '// &
                   'SurfaceAlbedo outputs and nothing else computes them')
           end if
+          ! Before the finidat and restart reads and the history activation,
+          ! all of which see plant hydraulics' state.
+          if (kelm_use_hydrstress) call kelm_hydrstress_init(kelm_state, logunit)
           ! The rest waits for the first step: kelm_photosyn_init needs
           ! dtime to size the 10-day running mean, and dtime is an argument to
           ! kelm_run, not to init. Same reason the soil kernel surface is
@@ -1013,11 +1028,13 @@ contains
        ! kelm_soil_prop_init above -- it is identical by construction and
        ! pushing it again would only add a way to get it wrong.
        if (len_trim(finidat) > 0) then
-          call kelm_finidat_read(finidat, num_cells_global, cell_lat, cell_lon, logunit)
+          call kelm_finidat_read(finidat, num_cells_global, cell_lat, cell_lon, logunit, &
+                                 kelm_use_hydrstress)
           ! Soil-prop arrays FIRST: the first-step soil kernel init re-pushes
           ! from them, so seeding only the device would be undone one step in.
           call kelm_finidat_apply_soilprop(logunit)
           call kelm_kokkos_push_finidat(kelm_state, logunit, bgc=kelm_use_bgc)
+          if (kelm_use_hydrstress) call kelm_hydrstress_apply_finidat(kelm_state, logunit)
           ! Lake, then urban state (U8 probe).
           call kelm_lake_apply_finidat(kelm_state, logunit)
           call kelm_urban_apply_finidat(kelm_state, logunit)
