@@ -34,16 +34,20 @@ module kelmPhotosynMod
   use kelmPftconMod      , only : pftcon_read, npft_param, &
                                    c3psn, leafcn, flnr, fnitr, slatop, &
                                    qe_ps, theta_cj, bbbopt, mbbopt, &
-                                   photo_uniform, n_photo_uniform
+                                   photo_uniform, n_photo_uniform, &
+                                   nvegwcs, kmax, psi50, ck, krmax, froot_leaf
   use kelmSurfaceAlbedoMod, only : patch_vcmaxcintsun, patch_vcmaxcintsha, &
                                     surface_albedo_built
   use kelmKokkosStateMod , only : n_kokkos_patch, patch_of_kpatch, &
+                                   n_kokkos_col, col_of_kcol, &
                                    kokkos_state_built
-  use kelmFinidatMod     , only : fi_t10
+  use kelmFinidatMod     , only : fi_t10, fi_vegwp, fi_smp_l, fi_hk_l
   use kelm_mod           , only : kELMType, KELM_SUCCESS, &
                                    kELMSetLatRad, kELMSetMaxDayl, &
                                    kELMSetPhotoUniform, kELMSetPhotoPftParams, &
                                    kELMSetUsePhotosynthesis, &
+                                   kELMSetUseHydrStress, kELMSetHydrStressPftParams, &
+                                   kELMRestartFieldFind, kELMRestartFieldSet, &
                                    kELMSetDaylFactor, kELMSetT10, &
                                    kELMSetOair, kELMSetCair, &
                                    kELMSetVcmaxcintSun, kELMSetVcmaxcintSha, &
@@ -74,6 +78,8 @@ module kelmPhotosynMod
   public :: kelm_push_photosyn_statics
   public :: kelm_photosyn_init
   public :: kelm_photosyn_seed
+  public :: kelm_hydrstress_init
+  public :: kelm_hydrstress_apply_finidat
 
 contains
 
@@ -237,6 +243,98 @@ contains
     end if
   end subroutine kelm_photosyn_seed
 
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hydrstress_init(elm, logunit)
+    !
+    ! Turn plant hydraulics on in the library, at the cold start, and push its
+    ! PFT parameters per patch.
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer, intent(in) :: logunit
+    integer :: kp, it, ierr, sz(2)
+    real(r8), allocatable :: packed(:,:)
+    character(len=*), parameter :: subname = '(kelm_hydrstress_init) '
+
+    if (.not. pftcon_read) call shr_sys_abort(subname//'ERROR: PFT parameters are not read')
+    call kELMSetUseHydrStress(elm, ierr)
+    call check(ierr, subname, 'UseHydrStress')
+
+    if (n_kokkos_patch > 0) then
+       sz = (/ n_kokkos_patch, 3*nvegwcs + 2 /)
+       allocate(packed(sz(1), sz(2)))
+       do kp = 1, n_kokkos_patch
+          it = patch_itype(patch_of_kpatch(kp))
+          packed(kp,             1:  nvegwcs) = kmax (it,:)
+          packed(kp,   nvegwcs + 1:2*nvegwcs) = psi50(it,:)
+          packed(kp, 2*nvegwcs + 1:3*nvegwcs) = ck   (it,:)
+          packed(kp, 3*nvegwcs + 1) = krmax(it)
+          packed(kp, 3*nvegwcs + 2) = froot_leaf(it)
+       end do
+       call kELMSetHydrStressPftParams(elm, packed, sz, ierr)
+       call check(ierr, subname, 'HydrStressPftParams')
+       deallocate(packed)
+    end if
+    if (masterproc) then
+       write(logunit,*) subname,'plant hydraulics ENABLED'
+       call shr_sys_flush(logunit)
+    end if
+  end subroutine kelm_hydrstress_init
+
+  !-----------------------------------------------------------------------
+  subroutine kelm_hydrstress_apply_finidat(elm, logunit)
+    !
+    ! Plant and soil water potential and soil conductivity from an ELM finidat.
+    ! What the file lacks keeps the library's start: vegwp -2.5e4 mm (ELM's
+    ! cold start), and SMP -1000 mm and HK 0 (CLM's fallback; ELM has none).
+    ! ELM holds spval on a column its soil water solve never ran on.
+    !
+    implicit none
+    type(kELMType), intent(in) :: elm
+    integer, intent(in) :: logunit
+    integer :: k
+    real(r8), allocatable :: b(:,:)
+    character(len=*), parameter :: subname = '(kelm_hydrstress_apply_finidat) '
+
+    if (allocated(fi_vegwp) .and. n_kokkos_patch > 0) then
+       allocate(b(size(fi_vegwp,1), n_kokkos_patch))
+       do k = 1, n_kokkos_patch
+          b(:,k) = fi_vegwp(:, patch_of_kpatch(k))
+       end do
+       call set('natpatch:phs.vegwp')
+    end if
+    if (allocated(fi_smp_l) .and. n_kokkos_col > 0) then
+       allocate(b(size(fi_smp_l,1), n_kokkos_col))
+       do k = 1, n_kokkos_col
+          b(:,k) = fi_smp_l(:, col_of_kcol(k))
+       end do
+       where (b > 1.e30_r8) b = -1000._r8
+       call set('natcol:phs.smp_l')
+       allocate(b(size(fi_hk_l,1), n_kokkos_col))
+       do k = 1, n_kokkos_col
+          b(:,k) = fi_hk_l(:, col_of_kcol(k))
+       end do
+       where (b > 1.e30_r8) b = 0._r8
+       call set('natcol:phs.hk_l')
+    end if
+    if (masterproc) then
+       write(logunit,*) subname,'vegwp on finidat: ',allocated(fi_vegwp), &
+            '  SMP and HK: ',allocated(fi_smp_l)
+       call shr_sys_flush(logunit)
+    end if
+
+  contains
+    subroutine set(name)     ! b, one entity per column, into a state field
+      character(len=*), intent(in) :: name
+      integer :: ireg, ierr
+      call kELMRestartFieldFind(elm, name, ireg, ierr)
+      call check(ierr, subname, 'find '//name)
+      call kELMRestartFieldSet(elm, ireg, reshape(b, (/ size(b) /)), size(b), ierr)
+      call check(ierr, subname, name)
+      deallocate(b)
+    end subroutine set
+  end subroutine kelm_hydrstress_apply_finidat
 
   !-----------------------------------------------------------------------
   subroutine check(ierr, subname, what)

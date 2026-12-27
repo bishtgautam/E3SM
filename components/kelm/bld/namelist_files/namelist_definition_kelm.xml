@@ -336,6 +336,21 @@ Supersedes kelm_stomata_closed: with photosynthesis on, the placeholder
 resistances are ignored.
 </entry>
 
+<entry id="kelm_use_hydrstress"
+       type="logical"
+       category="kelm"
+       group="kelm_inparm"
+       valid_values="" >
+Default: .false.
+Plant hydraulics (ELM's use_hydrstress): stomata, transpiration and the water
+potential of leaves, xylem and roots are solved together, and roots take up
+water by potential difference. Set fparamfile to a file with krmax, kmax,
+psi50 and ck (clm_params_c180301.nc has none), and needs
+kelm_do_photosynthesis. Not supported with kelm_use_bgc yet.
+
+As in ELM, a cold start then has soil water at 0.70 of porosity.
+</entry>
+
 <entry id="kelm_co2_ppmv"
        type="real"
        category="kelm"

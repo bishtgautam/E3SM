@@ -101,9 +101,10 @@ module kelmSoilPropMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_soil_prop_init(logunit)
+  subroutine kelm_soil_prop_init(logunit, hydrstress)
     implicit none
     integer, intent(in) :: logunit
+    logical, intent(in) :: hydrstress   ! ELM use_hydrstress: a wetter cold start
     character(len=*), parameter :: subname = '(kelm_soil_prop_init) '
 
     if (.not. surface_state_built) then
@@ -113,7 +114,7 @@ contains
     call kelm_soil_prop_clean()
     call build_vertical_grid()
     call build_hydraulic_properties(logunit)
-    call build_cold_start_state(logunit)
+    call build_cold_start_state(logunit, hydrstress)
 
     soil_prop_built = .true.
 
@@ -287,15 +288,17 @@ contains
   end subroutine build_hydraulic_properties
 
   !-----------------------------------------------------------------------
-  subroutine build_cold_start_state(logunit)
+  subroutine build_cold_start_state(logunit, hydrstress)
     !
     ! ELM's ColumnDataType InitCold, for natural soil columns.
     !
     ! WHICH BRANCH, AND WHY IT IS THIS ONE. ELM's h2osoi_vol cold start forks
     ! on FATES/hydrstress, arctic init, landunit type and bedrock depth. In
     ! this configuration:
-    !   use_fates, use_hydrstress, use_arctic_init   all .false. (checked in
-    !                                                the ELM twin's lnd_in)
+    !   use_fates, use_arctic_init                   .false. (checked in the
+    !                                                ELM twin's lnd_in)
+    !   use_hydrstress                               kelm_use_hydrstress: 0.70
+    !                                                of porosity above bedrock
     !   varying depth to bedrock                     out of scope; nlevbed is
     !                                                nlevsoi, which is also
     !                                                ELM's own fallback when
@@ -303,7 +306,7 @@ contains
     !                                                is absent from the
     !                                                surfdata in use
     !   wetland, glacier, lake                       out of scope or unpacked
-    ! What is left is the plain branch: 0.15 by volume above bedrock, zero
+    ! What is left, without plant hydraulics, is the plain branch: 0.15 by volume above bedrock, zero
     ! below, capped at porosity.
     !
     ! Urban columns are NOT handled here (decision, 2026-08-15: natural first).
@@ -317,6 +320,7 @@ contains
     !
     implicit none
     integer, intent(in) :: logunit
+    logical, intent(in) :: hydrstress
     integer  :: c, m, j
     real(r8) :: vol
     real(r8), parameter :: t_soil_cold = 274.0_r8      ! ELM InitCold, non-lake
@@ -345,6 +349,8 @@ contains
 
           if (j > nlevbed) then
              vol = 0.0_r8                       ! bedrock holds no water
+          else if (hydrstress) then
+             vol = 0.70_r8*watsat(c,j)
           else
              vol = min(h2osoi_vol_cold, watsat(c,j))
           end if

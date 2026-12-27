@@ -80,6 +80,15 @@ module kelmPftconMod
   real(r8), public, pointer :: bbbopt(:)   => null()   ! Ball-Berry intercept
   real(r8), public, pointer :: mbbopt(:)   => null()   ! Ball-Berry slope
 
+  ! Plant hydraulics only (kelm_use_hydrstress), else not read. Segments:
+  ! sunlit leaf, shaded leaf, xylem, root.
+  integer, parameter, public :: nvegwcs = 4
+  real(r8), public, pointer :: kmax(:,:)     => null() ! (0:npft-1, nvegwcs) max conductance [1/s]
+  real(r8), public, pointer :: psi50(:,:)    => null() ! potential at 50% loss of conductance [mm]
+  real(r8), public, pointer :: ck(:,:)       => null() ! vulnerability curve shape
+  real(r8), public, pointer :: krmax(:)      => null() ! root segment max conductance [1/s]
+  real(r8), public, pointer :: froot_leaf(:) => null() ! new fine root C per new leaf C
+
   ! ...and fourteen that are UNIFORM across every PFT on clm_params. They are
   ! read per PFT anyway and the uniformity is ASSERTED, because the C++ side
   ! carries them as scalars and a parameter file that broke the assumption
@@ -107,10 +116,11 @@ module kelmPftconMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_read_pftcon(logunit, fname)
+  subroutine kelm_read_pftcon(logunit, fname, hydrstress)
     implicit none
     integer         , intent(in) :: logunit
     character(len=*), intent(in) :: fname
+    logical         , intent(in) :: hydrstress   ! read the plant hydraulics parameters
     !
     type(file_desc_t) :: ncid
     integer :: status, dimid, varid
@@ -174,6 +184,18 @@ contains
     call read_pft_real(ncid, fname, 'theta_cj' , theta_cj)
     call read_pft_real(ncid, fname, 'bbbopt'   , bbbopt)
     call read_pft_real(ncid, fname, 'mbbopt'   , mbbopt)
+
+    ! ELM: PhotosynthesisMod :: params_type_PHS readParams; pftvarcon (froot_leaf)
+    if (hydrstress) then
+       allocate(kmax(0:npft_param-1,nvegwcs), psi50(0:npft_param-1,nvegwcs), &
+                ck(0:npft_param-1,nvegwcs), krmax(0:npft_param-1), &
+                froot_leaf(0:npft_param-1))
+       call read_pft_segment(ncid, fname, 'kmax' , kmax)
+       call read_pft_segment(ncid, fname, 'psi50', psi50)
+       call read_pft_segment(ncid, fname, 'ck'   , ck)
+       call read_pft_real(ncid, fname, 'krmax'     , krmax)
+       call read_pft_real(ncid, fname, 'froot_leaf', froot_leaf)
+    end if
 
     ! ---- Photosynthesis: the fourteen claimed uniform ----
     ! Read per PFT and CHECKED, not assumed. The C++ kernel takes these as
@@ -293,8 +315,32 @@ contains
   end subroutine read_pft_real
 
   !-----------------------------------------------------------------------
+  subroutine read_pft_segment(ncid, fname, varname, out)
+    ! Read one (segment, pft) field, stored (pft, segment) here as in ELM.
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: fname, varname
+    real(r8)         , intent(inout) :: out(0:,:)
+    integer :: varid, status
+    character(len=*), parameter :: subname = '(kelm_read_pftcon) '
+
+    status = pio_inq_varid(ncid, trim(varname), varid)
+    if (status /= PIO_NOERR) then
+       call shr_sys_abort(subname//'ERROR: no '//trim(varname)//' on '//trim(fname)// &
+            '; kelm_use_hydrstress needs it')
+    end if
+    status = pio_get_var(ncid, varid, out)
+    if (status /= PIO_NOERR) then
+       call shr_sys_abort(subname//'ERROR: cannot read '//trim(varname)//' from '//trim(fname))
+    end if
+  end subroutine read_pft_segment
+
+  !-----------------------------------------------------------------------
   subroutine kelm_pftcon_clean()
     implicit none
+    if (associated(kmax)) deallocate(kmax, psi50, ck, krmax, froot_leaf)
+    kmax => null(); psi50 => null(); ck => null()
+    krmax => null(); froot_leaf => null()
     if (associated(roota_par)) deallocate(roota_par)
     if (associated(rootb_par)) deallocate(rootb_par)
     if (associated(smpso))     deallocate(smpso)

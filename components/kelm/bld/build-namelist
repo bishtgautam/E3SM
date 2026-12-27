@@ -326,6 +326,8 @@ if ($LND_GRID eq "null") {
 
     # Photosynthesis inside the CanopyFluxes iteration; on by default.
     add_default($nl, 'kelm_do_photosynthesis');
+    # Plant hydraulics (ELM use_hydrstress); off by default.
+    add_default($nl, 'kelm_use_hydrstress');
     # CO2 follows the case's CCSM_CO2_PPMV, as ELM's co2_ppmv does (its
     # build-namelist gets -co2_ppmv CCSM_CO2_PPMV): 284.7 for 1850
     # compsets, 367.0 for 2000 ones. The namelist default is the fallback.

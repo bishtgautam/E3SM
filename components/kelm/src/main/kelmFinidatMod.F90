@@ -138,6 +138,11 @@ module kelmFinidatMod
   real(r8), allocatable, public :: fi_vcmaxcintsun(:), fi_vcmaxcintsha(:)
   ! 10-day mean 2 m temperature, read by kelm_photosyn_init on the first step.
   real(r8), allocatable, public :: fi_t10(:)
+  ! Plant hydraulics: allocated only if asked for and on the file, which only
+  ! an ELM run with use_hydrstress writes them to.
+  integer, parameter, public :: FI_NVEGWCS = 4
+  real(r8), allocatable, public :: fi_vegwp(:,:)              ! (FI_NVEGWCS, npft)
+  real(r8), allocatable, public :: fi_smp_l(:,:), fi_hk_l(:,:) ! (nlevgrnd, ncol)
 
   ! This rank's extents.
   integer, public :: fi_ncol = 0, fi_npft = 0, fi_nlun = 0
@@ -158,7 +163,7 @@ module kelmFinidatMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine kelm_finidat_read(fname, ncell_global, cell_lat, cell_lon, logunit)
+  subroutine kelm_finidat_read(fname, ncell_global, cell_lat, cell_lon, logunit, hydrstress)
     !
     use kelmSubgridMod, only : num_columns, num_patches, num_landunits
     implicit none
@@ -166,6 +171,7 @@ contains
     integer         , intent(in) :: ncell_global          ! active land cells, all ranks
     real(r8)        , intent(in) :: cell_lat(:), cell_lon(:)   ! this rank's cells [degrees]
     integer         , intent(in) :: logunit
+    logical         , intent(in) :: hydrstress                 ! read vegwp, SMP and HK too
     type(file_desc_t) :: ncid
     integer :: status, s
     character(len=*), parameter :: sabs_name(5) = (/ 'roof     ', 'sunwall  ', &
@@ -301,6 +307,17 @@ contains
     call read_real1d(ncid, fname, 'vcmaxcintsun', fi_vcmaxcintsun)
     call read_real1d(ncid, fname, 'vcmaxcintsha', fi_vcmaxcintsha)
     call read_real1d(ncid, fname, 'T10_VALUE', fi_t10)
+    if (hydrstress) then
+       if (on_file(ncid, 'vegwp')) then
+          allocate(fi_vegwp(FI_NVEGWCS, fi_npft))
+          call read_real2d(ncid, fname, 'vegwp', fi_vegwp)
+       end if
+       if (on_file(ncid, 'SMP') .and. on_file(ncid, 'HK')) then
+          allocate(fi_smp_l(nlevgrnd_r, fi_ncol), fi_hk_l(nlevgrnd_r, fi_ncol))
+          call read_real2d(ncid, fname, 'SMP', fi_smp_l)
+          call read_real2d(ncid, fname, 'HK' , fi_hk_l)
+       end if
+    end if
 
     call pio_closefile(ncid)
     finidat_read = .true.
@@ -382,6 +399,8 @@ contains
     if (allocated(fi_vcmaxcintsun))      deallocate(fi_vcmaxcintsun)
     if (allocated(fi_vcmaxcintsha))      deallocate(fi_vcmaxcintsha)
     if (allocated(fi_t10))               deallocate(fi_t10)
+    if (allocated(fi_vegwp))             deallocate(fi_vegwp)
+    if (allocated(fi_smp_l))             deallocate(fi_smp_l, fi_hk_l)
     if (allocated(fi_albi))              deallocate(fi_albi)
     if (allocated(pos_cell)) deallocate(pos_cell, pos_lun, pos_col, pos_pft)
     finidat_read = .false.
@@ -570,6 +589,17 @@ contains
     end select
     nglob = get_dimlen(ncid, fname, trim(dimname))
   end subroutine inquire_var
+
+  !-----------------------------------------------------------------------
+  logical function on_file(ncid, varname)
+    implicit none
+    type(file_desc_t), intent(inout) :: ncid
+    character(len=*) , intent(in)    :: varname
+    integer :: varid
+    call pio_seterrorhandling(ncid, PIO_BCAST_ERROR)
+    on_file = (pio_inq_varid(ncid, varname, varid) == PIO_NOERR)
+    call pio_seterrorhandling(ncid, PIO_INTERNAL_ERROR)
+  end function on_file
 
   !-----------------------------------------------------------------------
   subroutine read_real1d(ncid, fname, varname, out)

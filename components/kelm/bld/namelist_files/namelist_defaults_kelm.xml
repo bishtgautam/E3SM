@@ -41,6 +41,7 @@ attributes to express the dependency.
 <kelm_hist_mfilt>1</kelm_hist_mfilt>
 <kelm_stomata_closed>.false.</kelm_stomata_closed>
 <kelm_do_photosynthesis>.true.</kelm_do_photosynthesis>
+<kelm_use_hydrstress>.false.</kelm_use_hydrstress>
 <kelm_co2_ppmv>284.7</kelm_co2_ppmv>
 
 <!-- Every kernel always runs, so the inputs they need default to the files
