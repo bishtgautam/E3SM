@@ -468,12 +468,20 @@ Results: `plans/2026-12-26-transient-crop-plan.md`. Durable facts:
 
 ## Plant hydraulics (since 2026-12-27)
 
-`kelm_use_hydrstress` (default off), ELM's `use_hydrstress`. SP mode only: it
-aborts with `kelm_use_bgc`, and without `kelm_do_photosynthesis`. Results:
+`kelm_use_hydrstress` (default off), ELM's `use_hydrstress`. SP and BGC (compsets
+`I1850KELMCNPRDCTCBCPHS`, `I20TRKELMCNPRDCTCBCPHS`); it aborts with
+`kelm_use_crop`, and without `kelm_do_photosynthesis`. Results:
 `plans/2026-12-27-plant-hydraulics-plan.md`. Durable facts:
 
-- **Needs a parameter file with `krmax`, `kmax`, `psi50`, `ck`**:
-  `clm_params_c180301_phs.nc`; the default `clm_params_c180301.nc` has none.
+- **Needs a parameter file with `krmax`, `kmax`, `psi50`, `ck`**: SP,
+  `clm_params_c180301_phs.nc` (the default `clm_params_c180301.nc` has none);
+  BGC, the default `clm_params_c211124.nc` has them.
+- **ELM twin**: set `create_crop_landunit = .false.`, which PHS turns on in ELM.
+  Build the ELM twin of a BGC case from a BGC compset: ELM's `MODAL_AER` is a
+  compile flag that SP compsets lack, and without it snow grain size and soot
+  differ from kELM's from the first step.
+- **ELM may stop from a finidat without `vegwp`, `SMP`, `HK`** (ELM BGC did):
+  add them first (-2.5e4, -1000, 0), run a few days, use the restart it writes.
 - **State**: `vegwp` per patch (sunlit leaf, shaded leaf, xylem, root) and, per
   column, the `smp_l` and `hk_l` of the last soil water solve, which the next
   canopy solve reads. Allocated only when on, so the restart file is unchanged

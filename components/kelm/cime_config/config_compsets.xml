@@ -42,6 +42,19 @@
     <lname>20TR_DATM%QIA_KELM%CNPRDCTCBC_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- BGC with plant hydraulics: ELM's 1850 and 20TR CNPRDCTCBCPHS physics,
+       with Qian forcing and SROF. kELM keeps generic crops on the vegetated
+       landunit; set create_crop_landunit = .false. in an ELM twin, where these
+       compsets turn it on. The finidat needs vegwp, SMP and HK. -->
+  <compset>
+    <alias>I1850KELMCNPRDCTCBCPHS</alias>
+    <lname>1850_DATM%QIA_KELM%CNPRDCTCBCPHS_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+  <compset>
+    <alias>I20TRKELMCNPRDCTCBCPHS</alias>
+    <lname>20TR_DATM%QIA_KELM%CNPRDCTCBCPHS_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <!-- Prognostic crop: ELM's CNPRDCTCBC-CROP (I1850GSWCNPCROP's physics) with
        Qian forcing and year-2000 inputs, the kELM twin of
        smallville_crop.sh (crop plan 2026-12-20). Irrigation with
