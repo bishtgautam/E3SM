@@ -1280,6 +1280,8 @@ contains
         use shr_infnan_mod   , only : isnan => shr_infnan_isnan
         use EnergyFluxType   , only : energyflux_type
         use shr_kind_mod     , only : r8 => shr_kind_r8
+        use ElmDiagnostics   , only : diag_enabled, diag_snapshot_2d, diag_snapshot_int_1d, &
+                                      diag_snapshot_logical_1d
         !
         ! !ARGUMENTS:
         type(bounds_type)    , intent(in)    :: bounds          ! bounds
@@ -1354,6 +1356,26 @@ contains
                 rootr_col(c,:) = 0.0_r8
              end if
           end do
+
+          ! Diagnostic capture for the kELM replay: the plant hydraulics root sink.
+          if (diag_enabled) then
+             diag_block: block
+               integer :: ifc(bounds%begc:bounds%endc), np, nc
+               np = bounds%endp - bounds%begp + 1
+               nc = bounds%endc - bounds%begc + 1
+               ifc(:) = 0
+               do fc = 1, num_filterc
+                  ifc(filterc(fc)) = 1
+               end do
+               call diag_snapshot_int_1d('phssink_in:filterc', ifc, nc)
+               call diag_snapshot_int_1d('phssink_in:frac_veg_nosno', frac_veg_nosno(bounds%begp:bounds%endp), np)
+               call diag_snapshot_logical_1d('phssink_in:patch_active', veg_pp%active(bounds%begp:bounds%endp), np)
+               call diag_snapshot_2d('phssink_in:k_soil_root', k_soil_root(bounds%begp:bounds%endp,1:nlevsoi), np, nlevsoi)
+               call diag_snapshot_2d('phssink_in:vegwp', vegwp(bounds%begp:bounds%endp,1:4), np, 4)
+               call diag_snapshot_2d('phssink_in:smp', smp(bounds%begc:bounds%endc,1:nlevsoi), nc, nlevsoi)
+               call diag_snapshot_2d('phssink_in:z', z(bounds%begc:bounds%endc,1:nlevsoi), nc, nlevsoi)
+             end block diag_block
+          end if
 
         end associate
 
