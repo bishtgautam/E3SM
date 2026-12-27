@@ -206,7 +206,7 @@ module kelmMod
   ! is SurfaceAlbedo's output) and fparamfile, both checked at init.
   logical, public :: kelm_do_photosynthesis = .true.
   ! Plant hydraulics (ELM use_hydrstress): stomata and plant water potential
-  ! solved together. SP mode only so far. Needs kelm_do_photosynthesis and a
+  ! solved together. SP and BGC, not with kelm_use_crop. Needs kelm_do_photosynthesis and a
   ! parameter file with krmax, kmax, psi50 and ck.
   logical, public :: kelm_use_hydrstress = .false.
   ! Atmospheric CO2 [ppmv]. ELM takes this from its own namelist with
@@ -531,8 +531,9 @@ contains
     call mpi_bcast (kelm_crop_skip_zero_weight, 1, MPI_LOGICAL, 0, mpicom_lnd, ier)
     if (kelm_use_hydrstress .and. .not. kelm_do_photosynthesis) &
        call shr_sys_abort(subname//' ERROR: kelm_use_hydrstress needs kelm_do_photosynthesis')
-    if (kelm_use_hydrstress .and. kelm_use_bgc) &
-       call shr_sys_abort(subname//' ERROR: kelm_use_hydrstress is not supported with kelm_use_bgc yet')
+    ! Not tested with prognostic crops: ELM has no such compset.
+    if (kelm_use_hydrstress .and. kelm_use_crop) &
+       call shr_sys_abort(subname//' ERROR: kelm_use_hydrstress is not supported with kelm_use_crop')
     if (kelm_use_crop .and. .not. kelm_use_bgc) &
        call shr_sys_abort(subname//' ERROR: kelm_use_crop needs kelm_use_bgc (as ELM use_crop needs use_cn)')
     if (irrigate .and. .not. kelm_use_crop) &
