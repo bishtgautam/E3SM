@@ -345,8 +345,8 @@ Default: .false.
 Plant hydraulics (ELM's use_hydrstress): stomata, transpiration and the water
 potential of leaves, xylem and roots are solved together, and roots take up
 water by potential difference. Set fparamfile to a file with krmax, kmax,
-psi50 and ck (clm_params_c180301.nc has none), and needs
-kelm_do_photosynthesis. Not supported with kelm_use_bgc yet.
+psi50 and ck (clm_params_c180301.nc has none; the BGC default has), and needs
+kelm_do_photosynthesis. Not supported with kelm_use_crop.
 
 As in ELM, a cold start then has soil water at 0.70 of porosity.
 </entry>
