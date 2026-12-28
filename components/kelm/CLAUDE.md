@@ -468,9 +468,9 @@ Results: `plans/2026-12-26-transient-crop-plan.md`. Durable facts:
 
 ## Plant hydraulics (since 2026-12-27)
 
-`kelm_use_hydrstress` (default off), ELM's `use_hydrstress`. SP and BGC (compsets
-`I1850KELMCNPRDCTCBCPHS`, `I20TRKELMCNPRDCTCBCPHS`); it aborts with
-`kelm_use_crop`, and without `kelm_do_photosynthesis`. Results:
+`kelm_use_hydrstress` (default off), ELM's `use_hydrstress`. SP, BGC (compsets
+`I1850KELMCNPRDCTCBCPHS`, `I20TRKELMCNPRDCTCBCPHS`) and prognostic crops
+(`I20TRGSWKELMCNPPHSCROP`); it aborts without `kelm_do_photosynthesis`. Results:
 `plans/2026-12-27-plant-hydraulics-plan.md`. Durable facts:
 
 - **Needs a parameter file with `krmax`, `kmax`, `psi50`, `ck`**: SP,
@@ -491,6 +491,14 @@ Results: `plans/2026-12-26-transient-crop-plan.md`. Durable facts:
   compare a PHS run with a PHS-off run as if they started alike.
 - **`btran` is an output here**, not an input: root stress leaves it 0 and the
   hydraulics solve sets it. `btran2` is as ever.
+- **It acts on prognostic crops too**, as in ELM, with grass parameters: the
+  parameter file has no crop values. ELM has no PHS compset with crops: append
+  `-hydrstress` to `ELM_BLDNML_OPTS` of a crop case.
+- **Irrigation then ignores stress** (ELM, kept): the demand is computed while
+  `btran` is still 0, so a leafed irrigated crop with any soil water deficit is
+  watered every day. Soybean's 1.25 factor only changes the `BTRAN` reported.
+- **Test crops with N and P fertilizer** (`FERTNITRO_CFT`, `FERTPHOSP_CFT` in the
+  land use file): smallville has no P, so its crops stay under a leaf area of 0.1.
 - **ELM quirks kept**: `VEGWP` history averages over all landunits, so lake,
   urban and glacier enter as the cold-start constant -2.5e4 mm; potentials reach
   -2e7 mm where the soil is frozen; soybean conductance scaling.

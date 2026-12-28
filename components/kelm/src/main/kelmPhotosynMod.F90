@@ -248,7 +248,8 @@ contains
   subroutine kelm_hydrstress_init(elm, logunit)
     !
     ! Turn plant hydraulics on in the library, at the cold start, and push its
-    ! PFT parameters per patch.
+    ! PFT parameters per patch of the selected soil surface. The first call, on
+    ! the natural surface, allocates the crop surface's state too.
     !
     implicit none
     type(kELMType), intent(in) :: elm
