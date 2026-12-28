@@ -71,6 +71,14 @@
     <lname>20TR_DATM%GSWP3v1_KELM%CNPRDCTCBC-CROP_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- The same with plant hydraulics, which acts on the prognostic crops too, as
+       in ELM. ELM has no such compset: for a twin, take I20TRGSWCNPCROP and
+       append -hydrstress to ELM_BLDNML_OPTS. -->
+  <compset>
+    <alias>I20TRGSWKELMCNPPHSCROP</alias>
+    <lname>20TR_DATM%GSWP3v1_KELM%CNPRDCTCBCPHS-CROP_SICE_SOCN_SROF_SGLC_SWAV</lname>
+  </compset>
+
   <!-- GSWP3 forcing, as ELM's IGSWELM but with SROF; used to compare kELM
        and ELM on the same forcing -->
   <compset>
