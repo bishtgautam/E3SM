@@ -40,6 +40,7 @@ module jelmMod
   integer :: hist_nsteps = 48
   logical :: hist_monthly = .false.
   logical , public :: use_bgc = .false.  ! carbon and nutrient cycles
+  logical :: use_crop = .false.          ! managed crops
   character(len=CL) :: case_name
 
 contains
@@ -67,7 +68,7 @@ contains
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, hist_by_land, hist_means, hist_fields, hist_ndens, &
          use_finetop_rad, use_top_solar_rad, &
-         use_bgc, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
+         use_bgc, use_crop, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
 
     case_name = case
     use_finetop_rad = .false.
@@ -95,6 +96,9 @@ contains
          'jELM: use_bgc needs hist_by_land = .true.')
     if (use_bgc .and. use_finetop_rad) call shr_sys_abort( &
          'jELM: use_bgc does not work with use_finetop_rad yet')
+    if (use_crop .and. .not. use_bgc) call shr_sys_abort('jELM: use_crop needs use_bgc')
+    if (use_crop .and. finidat /= ' ') call shr_sys_abort( &
+         'jELM: use_crop does not work with finidat yet')
 
     call read_domain(inst_name, fatmlndfrc)
     call decompose()
@@ -106,6 +110,7 @@ contains
        write(iulog,*) 'jELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
        write(iulog,*) 'jELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
        write(iulog,*) 'jELM: BGC, spinup    = ', use_bgc, spinup_state
+       write(iulog,*) 'jELM: managed crops  = ', use_crop
        if (finidat /= ' ') write(iulog,*) 'jELM: starts from  = ', trim(finidat)
        call shr_sys_flush(iulog)
     end if
@@ -135,6 +140,7 @@ contains
          'use_finetop_rad='//trim(numbers(6))//new_line('a')// &
          'use_top_solar_rad='//trim(numbers(7))//new_line('a')// &
          'use_bgc='//trim(numbers(8))//new_line('a')// &
+         'use_crop='//merge('1', '0', use_crop)//new_line('a')// &
          'fsoilordercon='//trim(fsoilordercon)//new_line('a')// &
          'spinup_state='//trim(numbers(9))//new_line('a')// &
          'hist_monthly='//trim(numbers(10))//new_line('a')// &

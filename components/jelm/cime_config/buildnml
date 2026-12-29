@@ -39,12 +39,18 @@ def buildnml(case, caseroot, compname):
     nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_jelm.xml")])
     compset = case.get_value("COMPSET")
     bgc = "_JELM%CNPRDCTCBC" in compset
+    crop = "_JELM%CNPRDCTCBC-CROP" in compset
     nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID"),
                                     "bgc": "on" if bgc else "off",
+                                    "crop": "on" if crop else "off",
                                     "sim_year": compset.split("_")[0]},
                          skip_default_for_groups=["jelm_streams"])
     use_bgc = nmlgen.get_value("use_bgc") == ".true."
     expect(use_bgc == bgc, "use_bgc is set by the compset, such as I1850JELMCNPRDCTCBC")
+    use_crop = nmlgen.get_value("use_crop") == ".true."
+    expect(use_crop == crop, "use_crop is set by the compset, such as IJELMCNPRDCTCBCCROP")
+    expect(not (use_crop and nmlgen.get_value("finidat").strip("'\" ")),
+           "finidat does not work with managed crops yet")
     if use_bgc:
         expect(nmlgen.get_value("use_finetop_rad") != ".true.",
                "use_finetop_rad does not work with carbon and nutrient cycles yet")

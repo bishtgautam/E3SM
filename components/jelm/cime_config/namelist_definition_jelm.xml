@@ -20,6 +20,7 @@
     <values>
       <value lnd_grid="1x1_brazil">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610.nc</value>
       <value lnd_grid="1x1_brazil" bgc="on">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610_cnp.nc</value>
+      <value lnd_grid="1x1_smallvilleIA" crop="on">lnd/clm2/surfdata_map/surfdata_1x1_smallvilleIA_mp50_simyr2000_c230905.nc</value>
       <value lnd_grid="0.9x1.25">lnd/clm2/surfdata_map/surfdata_0.9x1.25_simyr1850_c180306.nc</value>
       <value lnd_grid="1.9x2.5">lnd/clm2/surfdata_map/surfdata_1.9x2.5_simyr1850_c180306.nc</value>
     </values>
@@ -34,6 +35,7 @@
     <values>
       <value>lnd/clm2/paramdata/clm_params_c180301.nc</value>
       <value bgc="on">lnd/clm2/paramdata/clm_params_c211124.nc</value>
+      <value bgc="on" crop="on">lnd/clm2/paramdata/clm_params_c251006.nc</value>
     </values>
   </entry>
 
@@ -145,6 +147,18 @@
     <values>
       <value>.false.</value>
       <value bgc="on">.true.</value>
+    </values>
+  </entry>
+
+  <entry id="use_crop">
+    <type>logical</type>
+    <category>jelm</category>
+    <group>jelm_inparm</group>
+    <desc>Managed crops, with irrigation, as in ELM's CNPRDCTCBC-CROP compsets with
+      irrigate = .true. Set by the compset. Only with use_bgc, and not with finidat.</desc>
+    <values>
+      <value>.false.</value>
+      <value crop="on">.true.</value>
     </values>
   </entry>
 

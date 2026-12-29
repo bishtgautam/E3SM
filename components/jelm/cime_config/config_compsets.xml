@@ -23,4 +23,10 @@
     <lname>2000_DATM%QIA_JELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
+  <!-- With managed crops too. Rivers as in ELM's crop compsets. -->
+  <compset>
+    <alias>IJELMCNPRDCTCBCCROP</alias>
+    <lname>2000_DATM%QIA_JELM%CNPRDCTCBC-CROP_SICE_SOCN_MOSART_SGLC_SWAV</lname>
+  </compset>
+
 </compsets>

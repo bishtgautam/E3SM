@@ -4,7 +4,7 @@
 !
 ! hist_monthly = .true. for monthly means (the default)
 ! hist_nsteps = steps between history records if hist_monthly = .false.; 0 writes none
-! fsurdat     = surface data; cells may not have crops or wetland
+! fsurdat     = surface data; cells may not have wetland, and crops only in compsets with CROP
 ! use_finetop_rad   = .true. for light on sloping terrain at the scale of the grid cell
 ! use_top_solar_rad = .true. for light among mountains within a grid cell
 ! hist_by_land = .false. for ELM's default history fields by grid cell (the default without BGC),
