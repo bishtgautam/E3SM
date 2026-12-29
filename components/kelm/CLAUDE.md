@@ -119,6 +119,20 @@ plan, Part 5.
   declaration names its ELM variable: `// ELM: col_ws%h2osoi_liq`,
   `// ELM: SoilFluxes local egsmax`. Check an `inst%member` against ELM's type
   definitions before writing it: 68 earlier references named owners that do not exist.
+- **R6a BGC C/N/P (owner-approved 2026-12-17).** A member ELM has once per
+  element lives once, in an element base struct (`VegElementState`,
+  `ColElementFlux`, ... ; N/P-only members in `*NutrientState/Flux`), under
+  ELM's name with the element letter removed (`leafc`/`leafn`/`leafp` ->
+  `leaf`). Its `// ELM:` comment lists every ELM name it stands for:
+  `// ELM: veg_cs%leafc, veg_ns%leafn, veg_ps%leafp`. ELM's irregular pairs
+  (`potential_immob_vr` / `potential_immob_p_vr`) are listed the same way,
+  never guessed. Element-only members keep ELM's names. Plain structs and
+  plain functions: no inheritance, no templates; a shared kernel takes the
+  base struct, which is the same type for C, N and P. **Crop-only members
+  (owner, 2026-12-20) follow the same rule in their own container**:
+  `CropPatchData` holds `CropCarbonState { CropElementState base; }`,
+  `CropNitrogenFlux { base; CropNutrientFlux nutrient; ... }`, ... (`grain` for
+  `grainc`/`grainn`/`grainp`). Natural patches never carry them.
 - **R7** kELM-only constructs say so: `// kELM-only: block inside
   HydrologyNoDrainage, no ELM subroutine`.
 - Validation test names and namelist kernel tokens keep their current names
@@ -223,6 +237,8 @@ surface record is indexed by landunit); glacier state restarts (`GLCCOL`).
 Wetland will never be supported (owner, 2026-11-22): init aborts on it, and
 on `PCT_CROP` > 0 without `kelm_use_crop`. Glacier MEC, the firn model and CISM coupling are not supported.
 ELM's default-h0 `QSNOMELT_LYR` (levsno) is not written for any surface.
+In BGC mode: dynamic roots, FATES, ECA, the century cascade,
+`spinup_state = 2`, C isotopes.
 `Sl_u10withgusts` and `Flrl_Tqsur`/`Flrl_Tqsub` are exported as 0.
 
 ## The urban surface
@@ -262,13 +278,13 @@ the C++ layout). Stepped from `src/main/kELMUrban.cpp` by the
   spval (the wall record has none). `tools/urban_step_compare.py` pairs it
   with ELM's labels for an identical-IC probe.
 - **finidat seeds urban** (`kelm_urban_apply_finidat`, after the natural
-  push), one rank only, like the natural push. It sets both the split
+  push), on any rank count. It sets both the split
   (`_soi`/`_sno`, snow reversed) and the combined ELM-ordered arrays; the
   `_p1` geometry is rebuilt from the snow every step and `t_building` is
   diagnosed, so neither is seeded. Lake is seeded by `kelm_lake_apply_finidat`.
-- **finidat seeds glacier** (`kelm_glacier_apply_finidat`, after urban), one
-  rank only: snow (reversed), ice layers (split arrays), `t_grnd`, albedos
-  and the SNICAR absorption factors. `_p1` geometry and `h2osoi_vol` are
+- **finidat seeds glacier** (`kelm_glacier_apply_finidat`, after urban), on any
+  rank count: snow (reversed), ice layers (split arrays), `t_grnd`, albedos,
+  transmissions (0 in a restart written at night) and the SNICAR absorption factors. `_p1` geometry and `h2osoi_vol` are
   rebuilt each step. The glc_gla20 probe from ELM's 03-01 restart gives
   glacier h0 fields identical to ELM.
 
@@ -395,6 +411,55 @@ DustDryDep.
   `tests/data/dust_ref_*.bin`). The bgflux and canflx replays grade `u10`.
   Pamir soils are never wetter than `gwc_thr`, so a `gwc_thr` perturbation goes
   unnoticed there; the negative control perturbs clay instead.
+
+## Biogeochemistry (BGC: CNP, RD, CTC, CH4; since 2026-12-16)
+
+On with `kelm_use_bgc` (compset `I1850KELMCNPRDCTCBC`; `KELM_BLDNML_OPTS
+"-bgc_spinup on|off"` sets `spinup_state` 1 = AD, 0 = normal). SP stays the
+default and must stay bit-identical. Durable facts:
+
+- **One configuration.** ELM's `I1850CNPRDCTCBC`: `nu_com='RD'`, CTC cascade (8
+  pools, 9 transitions), `use_vertsoilc`, `use_lch4` offline, no N or P
+  supplementation, no dynamic roots or FATES. Crop, transient land use and plant
+  hydraulics are switches of their own (sections below). Anything else aborts at
+  init or has no code.
+- **Containers.** `BgcPatchData` and `BgcColumnData` (`data_types/`), built from
+  per-element base structs (R6a), indexed exactly as natural patches and
+  columns. Allocated by `kELMAllocateBgc` only in BGC mode. BGC drivers
+  (`biogeochem/EcosystemDyn.cpp`) take containers and filters as arguments, so
+  crop surfaces can reuse them.
+- **Biophysics reads BGC's canopy.** LAI, SAI and heights come from
+  `CanopyStateToBiophysics`, not SatellitePhenology; photosynthesis takes the
+  `use_cn` branch. SP keeps its prescribed values.
+- **`CNZero` clears the fluxes every step** from a generated list
+  (`CNZero.inc`, CTest `BgcCNZeroSync`). A new flux member goes on it, or into
+  the kept list.
+- **Generated files**, never edited by hand: `CNZero.inc`, `BgcHistory.inc`
+  (`tools/gen_bgc_history.py`), `RestartRegistry.inc`, `kelmBgcFinidatMap.inc`
+  (`tools/gen_bgc_finidat_map.py`) and ELM's recorder `ElmBgcDiagMod.F90`
+  (`tools/gen_elm_bgc_diag.py`).
+- **Surface data must hold the soil P pools** (`LABILE_P`, `SECONDARY_P`,
+  `OCCLUDED_P`, `APATITE_P`) and `SOIL_ORDER`: ELM's AD exit aborts without
+  them. The stock brazil file has none (use the `_cnp` copy); f09's has them.
+- **Starts.** Cold start (ELM's InitCold), an ELM restart as `finidat`, or kELM's
+  own restart, on any rank count. Changing `spinup_state` converts the pools on
+  a finidat or a branch; a continue run aborts. Leave AD after model year 40:
+  before year 20 it aborts, and in years 20-39 SOM is over-inflated.
+- **Compare startup with startup.** A start from a file restarts the running
+  means (60-day precipitation and others), in ELM too, so a kELM startup differs
+  from a continuous ELM run by up to 0.8% in the first month.
+- **Export.** `Fall_fco2_lnd` = -NEE in kgCO2/m2/s, where the coupler carries
+  the field. CH4 is never sent: init aborts if `Fall_methane` is configured.
+- **History over lake, urban and glacier follows ELM per field**
+  (`tools/bgc_h0_rules.txt`, read off ELM's h0 over 256 f09 cells): most fields
+  count them as 0, others leave them out. Brazil is all natural and cannot show
+  an error here. Patch profiles (`*_PROF`) are weighted onto the column.
+- **ELM's BGC compsets define `MODAL_AER`, SP's do not** (snow BC/OC, grain
+  radius). In kELM it is the run-time switch `kelm_modal_aer`, with the same
+  defaults. Compare like with like: against an ELM twin built without the flag
+  (`./xmlchange ELM_CONFIG_OPTS="-phys elm"`), set `kelm_modal_aer = .false.`.
+- **Validation.** `test_bgc_val` replays ELM's recorded boundaries
+  `bgc_s0..s13`; coupled comparisons need both models started the same way.
 
 ## Prognostic crop (since 2026-12-22)
 
@@ -705,6 +770,25 @@ Two things bite every time:
 ## Standing traps — check these against any new work
 
 Every one of these was found the expensive way, more than once in some cases.
+
+**Bit-level parity with ELM is a CPU-only target, and four things decide it**
+(found 2026-12-21, smallville crop probe):
+- **FMA.** Clang contracts `a + b*c` into one FMA even at `-O0`; ELM's gfortran
+  at `-O0` does not. kELM builds with `-ffp-contract=off` (`KELM_FP_CONTRACT_OFF`,
+  default ON).
+- **Operation order.** gfortran evaluates `t**4` as `(t*t)*(t*t)` and `t**3` as
+  `(t*t)*t`: use `ElmPow4`/`ElmPow3` (`utils/FortranPow.h`), never
+  `a*t*t*t*t` or `Kokkos::pow(t, 4.0)`. Keep ELM's parentheses
+  (`csol*(1-watsat)*dz + (ice*cpice + liq*cpliq)`) and factor order. Sum snow
+  layers top-down, as ELM loops: kELM's snow index is reversed.
+- **LAPACK.** ELM solves soil temperature with the platform's `dgbsv`
+  (Accelerate here; MKL or LibSci elsewhere), which no portable solver
+  reproduces. `KELM_VALIDATE_WITH_LAPACK=1` (export before `case.build
+  --clean-all`; CPU only) makes kELM call the same `dgbsv`.
+- **What remains is round-off amplification, not a bug, when kELM vs kELM differs
+  as much.** At the freezing point a 1-ULP `t_grnd` flips SoilFluxes'
+  frost/dew branch. Measure the envelope by running kELM twice with only the
+  solver changed before chasing a residual.
 
 **A zero is a legal number.** An unseeded view reads zero and produces
 plausible garbage several kernels downstream — `z0mr`, `displar`, `dleaf`,
