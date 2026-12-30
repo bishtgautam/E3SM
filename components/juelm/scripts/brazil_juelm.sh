@@ -6,6 +6,7 @@
 #   STOP_OPTION=nmonths STOP_N=1 ./brazil_juelm.sh      # 1 month
 #   CPL_HIST=1 ./brazil_juelm.sh                        # coupler history every step
 #   CASE_SUFFIX=test ./brazil_juelm.sh                  # another case name
+#   FSURDAT=/path/surfdata.nc CASE_SUFFIX=urban100 ./brazil_juelm.sh   # another surface file
 #
 # This checkout (e3sm-elmxx) has no components/juelm, so the case is built from the
 # e3sm-juelm clone, and case, build and output go to the Lacie drive. Julia, its package
@@ -55,6 +56,10 @@ cd "${CASE}"
 ./xmlchange STOP_OPTION=${STOP_OPTION},STOP_N=${STOP_N}
 if [ -n "${CPL_HIST}" ]; then
   ./xmlchange HIST_OPTION=nsteps,HIST_N=1
+fi
+
+if [ -n "${FSURDAT}" ]; then
+  echo "fsurdat = '${FSURDAT}'" >> user_nl_juelm
 fi
 
 # 1x1_brazil has a single grid cell, so it can only run on one MPI rank.
