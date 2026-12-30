@@ -75,6 +75,15 @@
     <values><value>.false.</value></values>
   </entry>
 
+  <entry id="use_top_solar_rad">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Light among the mountains within a grid cell (ELM's TOP). Needs SKY_VIEW, TERRAIN_CONFIG,
+    SINSL_COSAS and SINSL_SINAS in fsurdat.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="finidat">
     <type>char</type>
     <category>juelm</category>
