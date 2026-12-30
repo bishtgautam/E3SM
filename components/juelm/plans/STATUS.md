@@ -3,12 +3,12 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J5 done: urban land runs in E3SM and matches ELM; J6 (lake) next**
+## Current stage: **J7 done: lake and glacier land run in E3SM and match ELM; J8 (mixed cells) next**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed only to the `laptop` remote (not GitHub
 without the owner's approval); JuELM `main` on `bishtgautam/JuELM` (private), pushed, at
-`edb9580` (the submodule's commit).
+`7084ef6` (the submodule's commit).
 
 ## Decisions
 
@@ -45,8 +45,8 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J3f | Full step standalone: Brazil 12 months, wrussia 4 months against baselines | ✅ | JuELM `55708b3`, `2f02688`, `4c3a0b5`, `Pkg.test` 1198/1198. `column_step!` (ELM driver order, jELM `column.py` as template) from ELM's finidat against records at every step: brazil_wet 6e-12 free over 97 steps; wrussia_winter/melt 2e-11 with the soil resynchronized each step, 1e-2 free. Cold-start standalone (`driver/run_site.jl`, 2.5 ms/step) against the a899004464 h1 baselines (`tools/compare_h1.jl`): Brazil 365 days, all 47 fields within 1.4e-10 of their largest value; wrussia 120 days, day 1 within 5e-13, after that the same size as JuELM's own spread under 1e-12 changes of the initial soil temperature (rms ratio 0.9–2.6, test allows 3x). The cause is ELM's phase change in a layer held below freezing with water left to freeze (imelt=2), which amplifies roundoff about 1.5x per step |
 | J4 | Vegetated land in E3SM: coupler_reference, restart, 1/3/7-rank identity | ✅ | JuELM `5277e0e`, `53f1b1d`, `Pkg.test` 1237/1237. `coupled.jl` runs `column_step!` per cell (lnd_import, lnd2atm/lnd_export, runoff temperatures; next step's light kept per cell and rebuilt on restart). Julia fake coupler with ELM's own x2l: every l2x within 2e-13 over 2 days, 24+restart+24 = 48 steps bit for bit. E3SM (`brazil_juelm.sh`, build 265 s): 1x1_brazil 5 days, all 33 l2x fields × 240 steps within 2.2e-12 relative of `coupler_reference`; wrussia_f19 (`run_wrussia.sh`) within 3e-12 for 2 days, then the freezing-layer roundoff growth as standalone (1e-2 relative by day 3). cells7 (`run_cells7.sh`): 1, 3, 7 ranks identical and 1 day + restart + 1 day identical to 2 days (72 fields × 96 steps). Left for J8: one month at Brazil against the ELM baseline through E3SM (standalone 12 months already passes); `finidat` start; history via h0 means |
 | J5 | Urban | ✅ | JuELM `9c136ea`, `e90765e`, `edb9580`, `Pkg.test` 1343/1343. Kernels (`urban_radiation.jl`, `urban_fluxes.jl`) against urbanalb/urbanrad/urbanflux records of brazil_urban_ac/warm and nhcell_winter/summer: 1e-12 or better. `urban_step!` (roof, 2 walls, 2 roads, canyon air, building temperature, AC; `snowpack.jl` shared with later landunits): all-urban Brazil, cold start, 365 days against the h1 baseline, 24 fields within 1.1e-11 of their largest value. Coupled (`export.jl`: ELM's p2g/c2g with urbanf/urbans scales and spval skips): l2x within 7.3e-13 of ELM's `coupler_reference/brazil_urban100` over 240 steps. E3SM case `brazil_urban100.I1850JUELM.j5` (fsurdat override via `FSURDAT=` in `brazil_juelm.sh`): 12 months; daily urban history matches ELM's h1 to 6.3e-13; continuing from the month-6 restart (`coupled/brazil_urban100_rst`) is bit for bit (184 records, all fields). Not yet covered: urban columns with snow in a full run (Brazil has none); comes with nhcell_mixed in J8 |
-| J6 | Lake | ⬜ | |
-| J7 | Glacier | ⬜ | |
+| J6 | Lake | ✅ | JuELM `25ad862`, `3730b6e`. Kernels (`lake_fluxes.jl`, `lake_temperature.jl`, `lake_hydrology.jl`) against lakeflux/laketemp/lakehydro records of brazil_lake_open, pamir_lake_frozen/melt/open: exact or 1e-12 (hydrology: 97 snow steps). `lake_step!` (`main/lake.jl`: lake albedo and radiation with ELM's sabg_lyr rules) from a cold start against the h1 baselines: brazil_lake100 31 days within 1.2e-10, pamir_lake20 243 days (freezing, snow, melt) within 6.6e-11 of each field's largest value. Coupled: l2x within 1e-9 of `coupler_reference` (brazil_lake100 240 steps; pamir_lake20 32 steps, after which the vegetated soil's J3f roundoff growth shows), restart 24+24 bit for bit. E3SM `brazil_lake100.I1850JUELM.j6`: one month of LAKE_* history within 1.2e-10 of ELM's h1 (`tools/compare_lake_h1.jl`); 15 days continued from the day-16 restart (`coupled/brazil_lake100_rst`) bit for bit (720 records, `tools/compare_restart.jl`) |
+| J7 | Glacier | ✅ | JuELM `3730b6e`, `Pkg.test` 1615/1615. `glacier_step!` (`main/glacier.jl`, jELM `glacier.py` as template; soilbeta 1 as in ELM, so frost forms) from a cold start against the h1 baselines: pamir_gla100 and pamir_gla20, 243 days, every field within 1.1e-10 of its largest value. Coupled: l2x within 1e-9 (pamir_gla100 240 steps, pamir_gla20 32 steps), restart bit for bit. E3SM `pamir_gla100.I1850JUELM.j7` (Pamir domain `1x1_glc/domain_1x1_glc_c260301.nc`): one month of GLACIER_* history within 3e-13 of ELM's h1 (`tools/compare_glacier_h1.jl`; QRGWL 4e-15 mm/s absolute, ELM's largest is 3e-15) |
 | J8 | Mixed cells, history parity, year-long three-way comparison | ⬜ | |
 | J9 | Dust, TOP, fineTOP | ⬜ | |
 | J10 | Laptop performance | ⬜ | |
@@ -67,6 +67,9 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | UrbanAlbedo, UrbanRadiation, UrbanFluxes | J5 | ✅ 1e-12 (4 windows) | |
 | Urban landunit step (urban SoilTemperature/Hydrology, building heat, AC) | J5 | ✅ 1.1e-11 (Brazil urban h1, 365 days) | ✅ J5: E3SM h1 6.3e-13 (12 months), restart exact |
 | lnd2atm over several landunits (urbanf/urbans) | J5 | ✅ l2x 7.3e-13 (brazil_urban100, 5 days) | ✅ J5 |
+| LakeFluxes, LakeTemperature, LakeHydrology, lake albedo/radiation | J6 | ✅ 1e-12 (4 windows) | |
+| Lake landunit step | J6 | ✅ 1.2e-10 (Brazil 31 d, Pamir 243 d h1) | ✅ J6: l2x 1e-9, E3SM h1 1.2e-10 (1 month), restart exact |
+| Glacier landunit step (albedo, fluxes, ice temperature, snow) | J7 | ✅ 1.1e-10 (Pamir gla100/gla20 h1, 243 d) | ✅ J7: l2x 1e-9, E3SM h1 3e-13 (1 month), restart exact |
 
 ## Placeholder physics
 
@@ -83,16 +86,25 @@ None.
   two-level namespaces); check for clashes with Cray's netCDF/HDF5/MPICH on Perlmutter (J11),
   else point NetCDF_jll at the system library through Preferences.
 - The case name of `brazil_juelm.sh` uses the clone's HEAD hash.
-- J6 next (lake): windows brazil_lake_open, pamir_lake_frozen/melt/open; cases brazil_lake100,
-  pamir_lake20. Add a `lake` field to `Cell` beside `urban`, its terms in `export.jl` (ELM's lake
-  rules: no QSURP/QSUBP), restart values and LAKE_* history as for urban.
-- A cell's landunits must add up to 100% of natural vegetation + urban (checked in `init`);
-  lake and glacier shares are refused until J6/J7.
+- J8 next: nhcell_mixed (all landunits in one cell, urban with snow), CELLS=mixed on 1/3/7 ranks,
+  history parity with kELM v1.0 (h0 means), three-way year comparison; J4 leftovers (finidat start,
+  one month at Brazil through E3SM).
+- A cell's landunits must add up to 100% of natural vegetation + urban + lake + glacier
+  (checked in `init`). Wetland and crop shares are refused.
+- Dust (Fall_flxdst*) is 0 in JuELM and nonzero in ELM on Pamir cells; the coupled tests skip
+  it until J9 (D4).
+- ELM details kept: lake U10 is u10_calm; lake albedo is 1 at night in l2x; eflx_grnd_lake
+  counts the heat of a removed snow layer twice; glacier ZWT = 25 + zi[NLEVSOI+1] − 20.
+- `case.submit` fails on the laptop (mpirun `--bind-to hwthread`): run `e3sm.exe` from RUNDIR,
+  `mpirun --mca btl self,sm -np 1 <exe>`, after `mkdir -p timing/checkpoints`. After
+  `create_clone --keepexe`, set `RUNDIR` again (the clone keeps the source case's) before
+  `preview_namelists`.
 - The soil landunit of brazil_urban100 has share 0: it still steps (as in ELM) but adds nothing.
 - `Flrl_rofgwl` now carries snow-capping runoff (qflx_qrgwl = qflx_snwcp_liq), no longer zero.
-- To rerun J5's E3SM checks: clone a juelm case with `create_clone --keepexe`, add fsurdat to
-  `user_nl_juelm`; compare with ELM using the scratch script `/tmp/ju/cmp_urb_e3sm.jl` (move it
-  into `tools/` if needed again).
+- To rerun J5–J7's E3SM checks: clone a juelm case with `create_clone --keepexe`, add fsurdat to
+  `user_nl_juelm` (and the Pamir domain for pamir_*); compare with `tools/compare_lake_h1.jl` /
+  `compare_glacier_h1.jl <ELM run dir> <juelm h1>` (the urban one was the scratch script
+  `/tmp/ju/cmp_urb_e3sm.jl`, not kept).
 - `compare_cpl.jl` reported 0 differences on lat-lon grids before JuELM `53f1b1d` (cells
   without data became NaN). J0.4 and J1.3 used 1x1_brazil and the 7-cell list grid, which
   have no such cells, so their results stand; recheck any other f19 comparison made before.
