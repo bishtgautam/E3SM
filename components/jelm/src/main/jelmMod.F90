@@ -2,8 +2,8 @@ module jelmMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! The parts of jELM that belong to E3SM: namelist, domain, decomposition,
-  ! and restart and history across ranks. The land model itself is Python
+  ! The parts of jELM that belong to E3SM: namelist, domain, decomposition, the
+  ! surface file, and restart and history across ranks. The land model itself is Python
   ! (jelm/coupled.py), reached through jelmPythonMod.
   !-----------------------------------------------------------------------
 
@@ -63,7 +63,9 @@ contains
     logical            :: hist_means, hist_by_land
     character(len=32)  :: hist_fields(300)
     character(len=64)  :: numbers(11)
-    integer :: unit, ierr, mine, spinup_state, hist_ndens, n
+    integer :: unit, ierr, mine, spinup_state, hist_ndens, n, wants
+    integer, parameter :: NFACT = 16
+    integer :: facts(NFACT), facts_all(NFACT)
     namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, hist_by_land, hist_means, hist_fields, hist_ndens, &
          use_finetop_rad, use_top_solar_rad, &
@@ -152,9 +154,17 @@ contains
 
     call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
          'start')
+    call check(jelm_py_wants_surface(trim(options)//c_null_char, wants), 'wants_surface')
+    if (wants == 1) call give_surface(inst_name, fsurdat)
     call check(jelm_py_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
          cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine), 'init')
     call mpi_allreduce(mine, npatch, 1, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
+    if (wants == 1) then
+       ! What a rank cannot know without the whole file, such as the kinds of land anywhere
+       call check(jelm_py_local_facts(facts, NFACT), 'local_facts')
+       call mpi_allreduce(facts, facts_all, NFACT, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
+       call check(jelm_py_global_facts(facts_all, NFACT), 'global_facts')
+    end if
     call check(jelm_py_build(npatch, nrestart, nhistory), 'build')
 
   end subroutine jelm_init
@@ -320,6 +330,166 @@ contains
     end do
 
   end subroutine decompose
+
+  !-----------------------------------------------------------------------
+  subroutine give_surface(inst_name, path)
+    !
+    ! Read every variable of the surface file and give it to jELM's Python: of a variable by
+    ! cell, each rank gets its own cells, so that the file is read once and not by every rank.
+    ! Variables by cell have the dimension gridcell, or lsmlat and lsmlon, as in the domain.
+    ! All are given as double precision, with their type in the file; text is left out.
+    !
+    character(len=*), intent(in) :: inst_name, path
+
+    integer, parameter :: MOST = 1000000   ! values of a variable that is not by cell
+    integer, parameter :: NKEPT = 16       ! decompositions kept, one for each shape
+    type(iosystem_desc_t), pointer :: iosys
+    type(file_desc_t) :: file
+    type(var_desc_t)  :: vardesc
+    type(io_desc_t)   :: kept(NKEPT)
+    integer :: shapes(PIO_MAX_VAR_DIMS, NKEPT), nkept_now
+    integer :: status, nvar, varid, xtype, ndim, n, k, i, nown, nlead, number, which
+    integer :: id_cell, id_lon, id_lat, id_record, ndecomp, nframe, frame, each
+    integer :: dimids(PIO_MAX_VAR_DIMS), lens(PIO_MAX_VAR_DIMS), shape_c(PIO_MAX_VAR_DIMS)
+    integer :: start(PIO_MAX_VAR_DIMS)
+    integer(PIO_OFFSET_KIND), allocatable :: map(:)
+    real(r8), allocatable :: values(:)
+    real(r8) :: one
+    character(len=PIO_MAX_NAME) :: name
+    logical :: by_cell
+
+    iosys => shr_pio_getiosys(inst_name)
+    status = pio_openfile(iosys, file, shr_pio_getiotype(inst_name), trim(path), pio_nowrite)
+    if (status /= PIO_NOERR) call shr_sys_abort('jELM: cannot open '//trim(path))
+    call pio_seterrorhandling(file, PIO_BCAST_ERROR)
+    id_cell = -1
+    id_lon = -1
+    id_lat = -1
+    if (pio_inq_dimid(file, 'gridcell', n) == PIO_NOERR) id_cell = n
+    if (pio_inq_dimid(file, 'lsmlon', n) == PIO_NOERR) id_lon = n
+    if (pio_inq_dimid(file, 'lsmlat', n) == PIO_NOERR) id_lat = n
+    id_record = -1
+    if (pio_inquire(file, unlimitedDimID=n) == PIO_NOERR) id_record = n
+    call check_pio(pio_inquire(file, nVariables=nvar), 'the number of variables')
+    nkept_now = 0
+    shapes = 0
+
+    do varid = 1, nvar
+       call check_pio(pio_inquire_variable(file, varid, name=name, xtype=xtype, ndims=ndim), &
+            'a variable')
+       if (xtype == PIO_int) then
+          number = 0
+       else if (xtype == PIO_real) then
+          number = 1
+       else if (xtype == PIO_double) then
+          number = 2
+       else
+          cycle
+       end if
+       lens = 0
+       if (ndim > 0) then
+          call check_pio(pio_inq_vardimid(file, varid, dimids(1:ndim)), trim(name))
+          do n = 1, ndim
+             call check_pio(pio_inq_dimlen(file, dimids(n), lens(n)), trim(name))
+          end do
+       end if
+
+       ! In Fortran's order, the cells come first.
+       nown = 0
+       if (ndim >= 1) then
+          if (dimids(1) == id_cell) nown = 1
+       end if
+       if (ndim >= 2) then
+          if (dimids(1) == id_lon .and. dimids(2) == id_lat) nown = 2
+       end if
+       by_cell = nown > 0
+       if (by_cell) then
+          if (product(lens(1:nown)) /= ni*nj) call shr_sys_abort( &
+               'jELM: '//trim(name)//' of the surface file is not on the grid of the domain')
+          shape_c(1:ndim-nown) = lens(ndim:nown+1:-1)
+          ! PIO reads a variable with the record dimension, which is the last, one record at a
+          ! time, with a decomposition of the other dimensions.
+          ndecomp = ndim
+          nframe = 1
+          if (ndim > nown) then
+             if (dimids(ndim) == id_record) then
+                ndecomp = ndim - 1
+                nframe = lens(ndim)
+             end if
+          end if
+          nlead = product(lens(nown+1:ndecomp))
+          each = ncell*nlead
+          lens(ndecomp+1:) = 0
+          which = 0
+          do k = 1, nkept_now
+             if (all(shapes(:,k) == lens)) which = k
+          end do
+          if (which == 0) then
+             if (nkept_now == NKEPT) then
+                call pio_freedecomp(file, kept(NKEPT))
+                nkept_now = NKEPT - 1
+             end if
+             nkept_now = nkept_now + 1
+             which = nkept_now
+             shapes(:,which) = lens
+             allocate(map(ncell*nlead))
+             do k = 1, nlead
+                do i = 1, ncell
+                   map(i + (k-1)*ncell) = cells(i) + int(k-1, PIO_OFFSET_KIND)*ni*nj
+                end do
+             end do
+             call pio_initdecomp(iosys, PIO_double, lens(1:ndecomp), map, kept(which))
+             deallocate(map)
+          end if
+          allocate(values(each*nframe))
+          call check_pio(pio_inq_varid(file, trim(name), vardesc), trim(name))
+          do frame = 1, nframe
+             if (ndecomp < ndim) call pio_setframe(file, vardesc, int(frame, PIO_OFFSET_KIND))
+             call pio_read_darray(file, vardesc, kept(which), &
+                  values((frame-1)*each+1:frame*each), status)
+             call check_pio(status, trim(name))
+          end do
+          call check(jelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
+               ndim-nown, number, 1), 'give')
+       else if (ndim == 0) then
+          call check_pio(pio_get_var(file, varid, one), trim(name))
+          call check(jelm_py_give(trim(name)//c_null_char, [one], 1, shape_c, 0, number, 0), &
+               'give')
+          cycle
+       else
+          if (product(int(lens(1:ndim), PIO_OFFSET_KIND)) > MOST) then
+             if (masterproc) write(iulog,*) 'jELM: surface file, not given to jELM: ', trim(name)
+             cycle
+          end if
+          allocate(values(product(lens(1:ndim))))
+          start = 1
+          call check_pio(pio_get_var(file, varid, start(1:ndim), lens(1:ndim), values), &
+               trim(name))
+          shape_c(1:ndim) = lens(ndim:1:-1)
+          call check(jelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
+               ndim, number, 0), 'give')
+       end if
+       deallocate(values)
+    end do
+
+    do k = 1, nkept_now
+       call pio_freedecomp(file, kept(k))
+    end do
+    call pio_closefile(file)
+    if (masterproc) then
+       write(iulog,*) 'jELM: surface data read by E3SM for jELM, variables = ', nvar
+       call shr_sys_flush(iulog)
+    end if
+
+  contains
+
+    subroutine check_pio(error, what)
+      integer         , intent(in) :: error
+      character(len=*), intent(in) :: what
+      if (error /= PIO_NOERR) call shr_sys_abort('jELM: cannot read '//what//' of '//trim(path))
+    end subroutine check_pio
+
+  end subroutine give_surface
 
   !-----------------------------------------------------------------------
   subroutine read_domain(inst_name, path)

@@ -29,6 +29,37 @@ module jelmPythonMod
        integer(c_int), intent(out)        :: patches    ! most patches in a cell
      end function jelm_py_init
 
+     ! The surface file, read by E3SM: asked before jelm_py_init, and if wanted, every variable
+     ! is given before it. The facts are then exchanged between jelm_py_init and jelm_py_build.
+
+     integer(c_int) function jelm_py_wants_surface(options, wants) bind(c)
+       import
+       character(kind=c_char), intent(in) :: options(*)
+       integer(c_int), intent(out)        :: wants      ! 1, or 0 if jELM reads the file itself
+     end function jelm_py_wants_surface
+
+     integer(c_int) function jelm_py_give(name, data, n, shape, ndim, type, by_cell) bind(c)
+       import
+       character(kind=c_char), intent(in) :: name(*)
+       real(c_double), intent(in)         :: data(*)    ! cells of this rank last, if by_cell
+       integer(c_int), value              :: n, ndim
+       integer(c_int), intent(in)         :: shape(*)   ! in the file, in C order, without cells
+       integer(c_int), value              :: type       ! in the file: 0 int, 1 real, 2 double
+       integer(c_int), value              :: by_cell    ! 1, or 0 for a variable without cells
+     end function jelm_py_give
+
+     integer(c_int) function jelm_py_local_facts(facts, n) bind(c)
+       import
+       integer(c_int), intent(out) :: facts(*)          ! whole numbers about this rank
+       integer(c_int), value       :: n
+     end function jelm_py_local_facts
+
+     integer(c_int) function jelm_py_global_facts(facts, n) bind(c)
+       import
+       integer(c_int), intent(in) :: facts(*)           ! the largest of each over all ranks
+       integer(c_int), value      :: n
+     end function jelm_py_global_facts
+
      integer(c_int) function jelm_py_build(patches, nrestart, nhistory) bind(c)
        import
        integer(c_int), value       :: patches             ! the most over all ranks

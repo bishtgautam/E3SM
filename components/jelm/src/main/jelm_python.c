@@ -86,6 +86,53 @@ int jelm_py_init(const char *options, int ncell, const double *lat, const double
   return leave(g, r);
 }
 
+/* wants: 1 if jELM takes the surface file from jelm_py_give; 0 if it reads the file itself,
+ * as a jELM without wants_surface does. */
+int jelm_py_wants_surface(const char *options, int *wants) {
+  guard_t g = enter();
+  *wants = 0;
+  if (!PyObject_HasAttrString(module, "wants_surface")) return leave(g, Py_NewRef(Py_None));
+  PyObject *r = PyObject_CallMethod(module, "wants_surface", "s", options);
+  if (r) *wants = (int)PyLong_AsLong(r);
+  return leave(g, r);
+}
+
+/* A variable of the surface file. shape: of the variable in the file, in C order; if by_cell,
+ * without the cells, which are those of this rank and come last in data. type: 0 int, 1 float,
+ * 2 double in the file. */
+int jelm_py_give(const char *name, const double *data, int n, const int *shape, int ndim,
+                 int type, int by_cell) {
+  guard_t g = enter();
+  PyObject *dims = PyTuple_New(ndim);
+  for (int i = 0; dims && i < ndim; i++) PyTuple_SET_ITEM(dims, i, PyLong_FromLong(shape[i]));
+  if (!dims) return leave(g, NULL);
+  return leave(g, PyObject_CallMethod(module, "give", "sNNii", name, in(data, 8, n), dims, type,
+                                      by_cell));
+}
+
+/* Whole numbers about this rank, at most n; the rest are 0. */
+int jelm_py_local_facts(int *facts, int n) {
+  guard_t g = enter();
+  PyObject *r = PyObject_CallMethod(module, "local_facts", NULL);
+  PyObject *list = r ? PySequence_Fast(r, "local_facts: not a sequence") : NULL;
+  Py_XDECREF(r);
+  if (list && PySequence_Fast_GET_SIZE(list) > n) {
+    PyErr_SetString(PyExc_ValueError, "local_facts: too many");
+    Py_CLEAR(list);
+  }
+  for (int i = 0; i < n; i++) facts[i] = 0;
+  for (Py_ssize_t i = 0; list && i < PySequence_Fast_GET_SIZE(list); i++)
+    facts[i] = (int)PyLong_AsLong(PySequence_Fast_GET_ITEM(list, i));
+  if (list && PyErr_Occurred()) Py_CLEAR(list);
+  return leave(g, list);
+}
+
+/* The largest of each over all ranks. */
+int jelm_py_global_facts(const int *facts, int n) {
+  guard_t g = enter();
+  return leave(g, PyObject_CallMethod(module, "global_facts", "N", in(facts, sizeof(int), n)));
+}
+
 int jelm_py_build(int patches, int *nrestart, int *nhistory) {
   guard_t g = enter();
   PyObject *r = PyObject_CallMethod(module, "build", "i", patches);
