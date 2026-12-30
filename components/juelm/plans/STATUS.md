@@ -3,7 +3,7 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J3 done: the vegetated column runs standalone and matches ELM; J4 (couple it into E3SM) next**
+## Current stage: **J4 done: vegetated land runs in E3SM and matches ELM; J5 (urban) next**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, committed locally, not pushed; JuELM `main` on
@@ -42,7 +42,7 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J3d | Soil hydrology, drainage | ✅ | JuELM `8574ac1`: SurfaceRunoff/Infiltration, Zeng-Decker soil water with aquifer node, WaterTable, perched drainage, base flow, root uptake, dew, endwb. Most outputs bit for bit, the rest within 5e-12; water conservation on made-up soils |
 | J3e | Snow hydrology, balance check | ✅ | JuELM `990c600`, `55708b3`: SnowWater/aerosol fluxes, SnowCompaction, CombineSnowLayers, DivideSnowLayers bit for bit or 6e-14 on wrussia_winter and wrussia_melt (one merge at step 72); conservation tests for merge/split. Column water balance (BalanceCheck terms) closes to 1.5e-12 mm every step |
 | J3f | Full step standalone: Brazil 12 months, wrussia 4 months against baselines | ✅ | JuELM `55708b3`, `2f02688`, `4c3a0b5`, `Pkg.test` 1198/1198. `column_step!` (ELM driver order, jELM `column.py` as template) from ELM's finidat against records at every step: brazil_wet 6e-12 free over 97 steps; wrussia_winter/melt 2e-11 with the soil resynchronized each step, 1e-2 free. Cold-start standalone (`driver/run_site.jl`, 2.5 ms/step) against the a899004464 h1 baselines (`tools/compare_h1.jl`): Brazil 365 days, all 47 fields within 1.4e-10 of their largest value; wrussia 120 days, day 1 within 5e-13, after that the same size as JuELM's own spread under 1e-12 changes of the initial soil temperature (rms ratio 0.9–2.6, test allows 3x). The cause is ELM's phase change in a layer held below freezing with water left to freeze (imelt=2), which amplifies roundoff about 1.5x per step |
-| J4 | Vegetated land in E3SM: coupler_reference, restart, 1/3/7-rank identity | ⬜ | |
+| J4 | Vegetated land in E3SM: coupler_reference, restart, 1/3/7-rank identity | ✅ | JuELM `5277e0e`, `Pkg.test` 1237/1237. `coupled.jl` runs `column_step!` per cell (lnd_import, lnd2atm/lnd_export, runoff temperatures; next step's light kept per cell and rebuilt on restart). Julia fake coupler with ELM's own x2l: every l2x within 2e-13 over 2 days, 24+restart+24 = 48 steps bit for bit. E3SM (`brazil_juelm.sh`, build 265 s): 1x1_brazil 5 days, all 33 l2x fields × 240 steps within 2.2e-12 relative of `coupler_reference`; wrussia_f19 (`run_wrussia.sh`) within 3e-12 for 2 days, then the freezing-layer roundoff growth as standalone (1e-2 relative by day 3). cells7 (`run_cells7.sh`): 1, 3, 7 ranks identical and 1 day + restart + 1 day identical to 2 days (72 fields × 96 steps). Left for J8: one month at Brazil against the ELM baseline through E3SM (standalone 12 months already passes); `finidat` start; history via h0 means |
 | J5 | Urban | ⬜ | |
 | J6 | Lake | ⬜ | |
 | J7 | Glacier | ⬜ | |
@@ -61,12 +61,12 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | SoilTemperature | J3c | ✅ 4e-13 | |
 | SoilHydrology, SoilWaterMovement, Drainage | J3d | ✅ 5e-12 | |
 | SnowHydrology, BalanceCheck | J3e | ✅ 6e-14 | |
-| Whole column step, standalone year | J3f | ✅ 1.4e-10 (Brazil h1) | |
+| Whole column step, standalone year | J3f | ✅ 1.4e-10 (Brazil h1) | ✅ J4: l2x 2e-12 (Brazil 5 days) |
 
 ## Placeholder physics
 
-`src/main/coupled.jl` holds a placeholder (one temperature per cell relaxing to `Sa_tbot`). It is
-replaced from J2/J3 on; until then a JuELM case is a plumbing test, not a land model.
+Only for hosts without `fsurdat` (the Fortran binding test `driver/juelm_driver_f.F90`):
+one temperature per cell relaxing to `Sa_tbot`. E3SM cases run the real column since J4.
 
 ## Outstanding bugs
 
@@ -78,8 +78,8 @@ None.
   two-level namespaces); check for clashes with Cray's netCDF/HDF5/MPICH on Perlmutter (J11),
   else point NetCDF_jll at the system library through Preferences.
 - The case name of `brazil_juelm.sh` uses the clone's HEAD hash.
-- J4 next: replace the placeholder in `src/main/coupled.jl` with `column_step!` per cell
-  (state per cell, x2l → forcing like `lnd_import`, l2x from the step like `lnd_export`),
-  atm2lnd downscaling (identity at one topounit), restart of the column `State`, then
-  `coupler_reference/1x1_brazil` comparison and 1/3/7-rank identity.
+- J5 next (urban): windows brazil_urban_warm/ac, case brazil_urban100; a cell becomes several
+  columns (soil + urban), so `Cell` needs landunits and lnd2atm cell means.
+- `compare_cpl.jl` reported 0 differences on lat-lon grids before JuELM `HEAD` (NaN bug);
+  re-check any earlier f19 comparison.
 - Steps allocate (46 GB over two 4-month runs); make them allocation-free in J10.
