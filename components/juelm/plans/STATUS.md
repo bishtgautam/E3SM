@@ -3,7 +3,7 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J2 mostly done (exit criterion met); J3a (radiation) next**
+## Current stage: **J3a and J3b kernels replay-validated; J3c (soil temperature) next**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, committed locally, not pushed; JuELM `main` on
@@ -36,8 +36,8 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J1.2 | `components/juelm` skeleton and registration | ✅ | compsets `I1850JUELM`, `IJUELM`; build 152 s |
 | J1.3 | `brazil_juelm.sh`; 5-day coupled run with dummy fluxes | ✅ | 1x1_brazil 5 days OK. 7 cells (`scripts/run_cells7.sh`): 1, 3, 7 ranks identical (72 fields × 96 steps), and 1 day + 1 day from restart identical to 2 days |
 | J2 | Infrastructure: params, surface, subgrid, init, DATM reader, elmdiag replay harness, standalone driver | 🟡 | JuELM `796c1f4`, `Pkg.test` 153/153. Against records of brazil_wet and wrussia_winter: soil properties, layers, micro_sigma, h2osfc_thresh, root fractions within 1e-14; DATM Qian forcing (orbit, bilinear map, linear/nearest/coszen interpolation, CLMNCEP derivations) within 1e-14 (solar 1e-10 W/m2) over all 96 steps; site parameters and the finidat state equal ELM's step-0 inputs bit for bit (exit criterion). Left: replay harness (grows with J3 kernels), standalone driver and its history writer (J3f) |
-| J3a | Albedo, SNICAR, radiation, SP phenology | ⬜ | |
-| J3b | Canopy and ground fluxes, photosynthesis | ⬜ | |
+| J3a | Albedo, SNICAR, radiation, SP phenology | ✅ | JuELM `2a920af`..`c7206a0`: TwoStream within 1e-11 (with snow on the canopy), SurfaceRadiation and CanopySunShadeFractions 1e-10, SNICAR-AD albedo and absorption 3e-14 (kELM's 1x1_glc probe record), grain ageing, SP phenology exact from the first albedo step |
+| J3b | Canopy and ground fluxes, photosynthesis | ✅ | JuELM `55d3a1e`..`HEAD`: CanopyHydrology/FracWet/FracH2OSfc 1e-12; QSat, CanopyTemperature 1e-12; FrictionVelocity, BareGroundFluxes 1e-10; Photosynthesis (ELM's hybrid/brent step by step) rs 1e-9, psn 1e-12; root moisture stress 1e-13; CanopyFluxes t_veg 4e-16, iteration counts identical; SoilFluxes 1e-10. atm2lnd downscaling is the identity at one topounit (to be added with J4) |
 | J3c | Soil temperature | ⬜ | |
 | J3d | Soil hydrology, drainage | ⬜ | |
 | J3e | Snow hydrology, balance check | ⬜ | |
