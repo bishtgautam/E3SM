@@ -75,10 +75,15 @@ Design decisions, each with a recommendation (D-numbers are the open questions i
   column-major). The same `juelm.h` can later be backed by a PackageCompiler/`juliac` shared
   library (J10/J11) without changing the Fortran side. A custom sysimage removes most of the JIT
   time to the first step.
-- **D7 Fortran/Julia split.** Use the thin-Fortran jELM pattern: Fortran owns the namelist, domain,
-  decomposition, MCT, and PIO restart/history across ranks. Julia owns the state, physics, and
-  per-rank reads of the surface and parameter files (NCDatasets.jl). Julia never calls MPI.
-  This avoids MPI.jl, and with it the UCX/Cray-MPICH signal interplay on Perlmutter.
+- **D7 Fortran/Julia split.** Revised 2026-12-30 (owner): **as kELM**. Fortran owns the namelist,
+  domain, decomposition, MCT, and *all* file I/O through PIO: the surface dataset, plant
+  parameters, SNICAR tables and finidat read for the cells of each rank, and the restart and
+  history files written across ranks. The library receives and returns per-rank arrays only and
+  never opens a file in a coupled run, as the kELM library never does. Julia never calls MPI.
+  The NCDatasets readers stay for the standalone Julia driver and the tests (and check the
+  Fortran path), moved into a package extension so e3sm.exe does not load NetCDF/HDF5 jlls.
+  (Until J9b–J9d: the thin-Fortran jELM pattern, Julia reading per rank with NCDatasets and
+  writing restart/history on rank 1.)
 - **Runtime guards** in `juelm_embed.c`, as in `jelm_python.c`:
   - hold and restore floating-point exceptions around each call, since debug E3SM builds trap FPEs;
   - set `JULIA_NUM_THREADS=1` by default;
@@ -213,7 +218,7 @@ Validation:
 ### J8 Mixed cells
 - `nhcell_mixed`, and `CELLS=mixed` on 1, 3 and 7 ranks.
 - J4 leftovers: `finidat` start; one month at Brazil through E3SM against the ELM baseline.
-- History parity and the year comparison moved to J9b (owner, 2026-12-30).
+- History parity and the year comparison moved to J9d (owner, 2026-12-30); finidat start to J9c.
 
 ### J9 Dust, TOP and fineTOP (last physics, D4)
 - Dust emission (`DUST`) and its export, then TOP (`use_top_solar_rad`) and fineTOP
@@ -222,12 +227,36 @@ Validation:
   `ft7_finetop_*` and `ft4_finetop_*`; cases `top4_top`/`top4_pp`, `topgla4_top`,
   `ft7_finetop`/`ft7_pp` and `ft4_finetop`, with the porting notes in `jELM-scratch/README.md`.
 
-### J9b History output (added 2026-12-30)
+### J9b Parallel input through PIO, as kELM (added 2026-12-30)
+D7 revised: the Fortran wrappers read the input files, the library only receives arrays.
+1. Fortran reads fsurdat with PIO darray reads for the cells each rank owns, after kELM's
+   `kelmSurfdataMod.F90` (both grid conventions, `gridcell` or `lsmlon`×`lsmlat`), including the
+   urban, lake, TOP and fineTOP fields (`HORIZON_ANGLE_DEG` with its sector dimension). No rank
+   reads a global array (today every rank reads all of PCT_URBAN/PCT_LAKE/PCT_GLACIER).
+2. The C API takes the per-rank arrays: one flat Float64 buffer per variable with its shape
+   (cell, then layer/PFT/sector/...), by name, before `juelm_init`.
+3. Julia builds `CellSurface`, urban and lake properties from arrays in memory. The NCDatasets
+   readers become a source of the same arrays for the standalone driver and the tests.
+4. The same for the plant parameter file and the SNICAR tables (read once, broadcast), as
+   kELM's `kelmPftconMod`/`kelmSnicarMod`.
+- Validation: the windows and coupled tests unchanged; the coupled runs (Brazil, the seven f19
+  cells on 1, 3 and 7 ranks, nhcell_mixed, top4/ft4) bit for bit against the Julia-read runs;
+  a check that the library opens no file in a coupled run.
+
+### J9c Restart and finidat through PIO, as kELM (added 2026-12-30)
+- Fortran writes and reads the restart with PIO across ranks, after kELM's `kelmRestMod.F90`;
+  the library hands out and takes back its state as named per-rank arrays.
+- finidat start through the same path (kELM `kelmFinidatMod.F90`; the J4 leftover).
+- Validation: 1 day + restart + 1 day bit for bit with 2 days, on 1, 3 and 7 ranks, and
+  restarts written on 3 ranks read on 7.
+
+### J9d History output through PIO (was J9b; added 2026-12-30)
 Done after J9, so the year comparison covers dust too.
 - A cell-mean history tape like ELM's and kELM v1.0's h0: per-field averaging over patches,
   columns and landunits with ELM's rules (p2c, c2l with the urban `urbanf`/`urbans` scales,
   l2g; fields with no value over a landunit skipped or zero, as in kELM's
-  `History.cpp` SetUrbanRule/SetLakeRule/SetGlacierRule).
+  `History.cpp` SetUrbanRule/SetLakeRule/SetGlacierRule). The library computes the cell
+  means for its cells; Fortran accumulates and writes with PIO, after kELM's `kelmHistMod.F90`.
 - Namelist control as kELM's: `hist_fincl` (field list), `hist_empty_htapes`, `hist_nhtfrq`
   (0 monthly, -N hourly, N steps), `hist_mfilt`; averages by default, instantaneous where ELM
   writes them. The present per-patch/per-landunit h1 tape stays as a debugging tape.
@@ -238,7 +267,7 @@ Done after J9, so the year comparison covers dust too.
 - The three-way comparison ELM / kELM-v1.0 / JuELM over a year at the eight cells
   (`jELM-scratch/compare/elm_kelm_jelm_year.md` method, `compare_three.py`).
 
-Exit: JuELM covers kelm-v1.0 SP on the laptop, with its history output.
+Exit: JuELM covers kelm-v1.0 SP on the laptop, with kELM's I/O design and its history output.
 
 ### J10 Laptop performance
 - Sysimage or a compiled library.
@@ -251,7 +280,7 @@ Exit: JuELM covers kelm-v1.0 SP on the laptop, with its history output.
 - Julia module or juliaup in `$HOME`; depot on `/global/common/software` (shared read-only) or
   `$SCRATCH`; precompile or build a sysimage once, not on every rank.
 - Cray MPICH, gnu. Check Julia's signal handling under Cray MPICH first.
-- Repeat the J4, J8, J9 and J9b checks.
+- Repeat the J4, J8, J9 and J9b–J9d checks; PIO with several I/O tasks.
 - Scaling runs, borrowing `components/kelm/scripts/scaling_cases.sh`.
 
 ### J12 Perlmutter GPU

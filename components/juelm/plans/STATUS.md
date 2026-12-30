@@ -3,7 +3,7 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J8 mixed cells done (J4 leftovers open); J9 (dust, TOP, fineTOP) done; J9b history output next**
+## Current stage: **J8 mixed cells done (J4 leftovers open); J9 (dust, TOP, fineTOP) done; J9b parallel input through PIO (as kELM) next**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed only to the `laptop` remote (not GitHub
@@ -20,7 +20,7 @@ without the owner's approval); JuELM `main` on `bishtgautam/JuELM` (private), pu
 | D4 | Dust, TOP and fineTOP | ✅ at the end of local development (J9), after mixed cells |
 | D5 | Order of platforms | ✅ CPU and everything else locally first (J0–J10); then Perlmutter CPU (J11); then Perlmutter GPU (J12) |
 | D6 | Embedding | ✅ (in use) libjulia + `@cfunction` table; sysimage or compiled library in J10 |
-| D7 | Fortran/Julia split | ✅ (in use) thin Fortran, jELM's entry points |
+| D7 | Fortran/Julia split | ✅ revised 2026-12-30 (owner): **as kELM** — Fortran does all file I/O with PIO (input per rank, restart, history), the library gets and returns arrays only (J9b–J9d). Before: thin Fortran, Julia reading per rank |
 | D8 | Julia depot | ✅ on Lacie: `JULIA_DEPOT_PATH=juELM-scratch/julia-depot` |
 
 ## Tracker
@@ -49,7 +49,9 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J7 | Glacier | ✅ | JuELM `3730b6e`, `Pkg.test` 1615/1615. `glacier_step!` (`main/glacier.jl`, jELM `glacier.py` as template; soilbeta 1 as in ELM, so frost forms) from a cold start against the h1 baselines: pamir_gla100 and pamir_gla20, 243 days, every field within 1.1e-10 of its largest value. Coupled: l2x within 1e-9 (pamir_gla100 240 steps, pamir_gla20 32 steps), restart bit for bit. E3SM `pamir_gla100.I1850JUELM.j7` (Pamir domain `1x1_glc/domain_1x1_glc_c260301.nc`): one month of GLACIER_* history within 3e-13 of ELM's h1 (`tools/compare_glacier_h1.jl`; QRGWL 4e-15 mm/s absolute, ELM's largest is 3e-15) |
 | J8 | Mixed cells (and J4 leftovers) | 🟡 | **Mixed cells ✅**: JuELM `4d62084`. nhcell_mixed (f19 cell 10483: vegetation 92.7%, lake 7%, urban MD+HD, snow) against `coupler_reference/nhcell_mixed`: l2x within 1e-9 over 150 steps (from ~155 the frozen soil's J3f roundoff growth: a 1e-12 K change of JuELM's own initial soil moves l2x by 1.3e-7 by step 240), restart bit for bit. `CELLS=mixed scripts/run_cells7.sh <exe>` (jELM's seven f19 cells: glacier+lake, glacier+lake+urban+vegetation, lake+urban, ...): 1, 3 and 7 ranks identical, 1 day + restart + 1 day identical to 2 days (33 l2x fields × 96 steps); against ELM's `jELM-scratch/coupled/mixed_elm` day 1 within 1.5e-9 relative (dust excepted, D4; Flrl_rofgwl 3e-15 absolute). Runs in `coupled/mixed_{np1,np3,np7,rst}`. **Left**: J4 leftovers (finidat start, one month at Brazil through E3SM). History parity and the year comparison moved to J9b |
 | J9 | Dust, TOP, fineTOP | ✅ | Dust ✅ JuELM `a53b281`, `Pkg.test` 1677/1677: DUSTMod scheme 1 (`biogeochem/dust.jl`, jELM `dust.py` as template). `test_dust.jl` replays nine windows patch by patch within 1e-12; coupled Fall_flxdst1-4 now compared (pamir_gla20 within 2e-13 for 32 steps). TOP ✅ JuELM `d0613d6`, `Pkg.test` 2157/2157: `biogeophys/top.jl` (jELM `terrain.py` relief_factors and `on_relief`), on soil, lake and glacier light; option `use_top_solar_rad` (namelist and juelmMod.F90). Records of top4_* and topgla4_* within 1e-9; coupled top4 and topgla4, all eight cells within 1e-9 for 72 steps (without TOP 1e-2 or more), restart exact. fineTOP ✅ JuELM `b9a8e0d`, `Pkg.test` 2575/2575: `biogeophys/finetop.jl` (jELM `terrain.py`): incidence on the slope, light and longwave on the slope with the surroundings, albedo and longwave seen from above; slope in SNICAR, two-stream, emissivity and longwave; urban stays level; option `use_finetop_rad`. Records of ft4_* and ft7_* within 1e-9; coupled ft4 and ft7, all eleven cells within 1e-9 for 72 steps (without fineTOP 1e-2 or more), restart exact. Test harness adds up next_sw_calday as E3SM does (azimuth at negative longitudes) |
-| J9b | History output (cell-mean tapes as kELM v1.0), three-way year comparison | ⬜ | Added 2026-12-30 |
+| J9b | Parallel input through PIO (fsurdat, params, SNICAR), library takes arrays (D7 revised) | ⬜ | Added 2026-12-30. Today: every rank opens fsurdat with NCDatasets, reads its cells one by one and the whole PCT_URBAN/LAKE/GLACIER arrays |
+| J9c | Restart and finidat through PIO | ⬜ | Added 2026-12-30. Today: the library writes the restart on rank 1 |
+| J9d | History output through PIO (cell-mean tapes as kELM v1.0), three-way year comparison | ⬜ | Was J9b (added 2026-12-30) |
 | J10 | Laptop performance | ⬜ | |
 | J11 | Perlmutter CPU | ⬜ | |
 | J12 | Perlmutter GPU | ⬜ | |
@@ -87,7 +89,7 @@ None.
   two-level namespaces); check for clashes with Cray's netCDF/HDF5/MPICH on Perlmutter (J11),
   else point NetCDF_jll at the system library through Preferences.
 - The case name of `brazil_juelm.sh` uses the clone's HEAD hash.
-- J9b (after J9): history parity with kELM v1.0: a cell-mean tape (ELM's p2c/c2l/l2g with the urban
+- J9d (after J9b, J9c): history parity with kELM v1.0: a cell-mean tape (ELM's p2c/c2l/l2g with the urban
   scales, as `export.jl` already does for l2x) of the fields in `jELM-scratch/scripts/run_year.sh`,
   hourly (`nhtfrq=-1`) and monthly, so `jELM-scratch/scripts/compare_three.py`'s method applies;
   then the three-way year at the eight cells. kELM's rules: `kelm/src/main/History.cpp`
