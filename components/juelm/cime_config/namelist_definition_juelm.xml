@@ -1,0 +1,104 @@
+<?xml version="1.0"?>
+
+<entry_id version="2.0">
+
+  <entry id="fatmlndfrc">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Land domain file. Set by LND_DOMAIN_PATH and LND_DOMAIN_FILE.</desc>
+    <values><value>$LND_DOMAIN_PATH/$LND_DOMAIN_FILE</value></values>
+  </entry>
+
+  <entry id="fsurdat">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>ELM surface data on the land grid. For other grids set it in user_nl_juelm.</desc>
+    <values>
+      <value lnd_grid="1x1_brazil">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610.nc</value>
+      <value lnd_grid="0.9x1.25">lnd/clm2/surfdata_map/surfdata_0.9x1.25_simyr1850_c180306.nc</value>
+      <value lnd_grid="1.9x2.5">lnd/clm2/surfdata_map/surfdata_1.9x2.5_simyr1850_c180306.nc</value>
+    </values>
+  </entry>
+
+  <entry id="paramfile">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>ELM plant and soil parameters (the file of ELM's SP compsets).</desc>
+    <values><value>lnd/clm2/paramdata/clm_params_c180301.nc</value></values>
+  </entry>
+
+  <entry id="fsnowoptics">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Optical properties of snow and aerosols (SNICAR).</desc>
+    <values><value>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</value></values>
+  </entry>
+
+  <entry id="fsnowaging">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <input_pathname>abs</input_pathname>
+    <desc>Growth of snow grains (SNICAR).</desc>
+    <values><value>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</value></values>
+  </entry>
+
+  <entry id="co2_ppmv">
+    <type>real</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Atmospheric CO2 [ppmv].</desc>
+    <values><value>$CCSM_CO2_PPMV</value></values>
+  </entry>
+
+  <entry id="hist_nsteps">
+    <type>integer</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Steps between history records if hist_monthly is .false.; 0 for none.</desc>
+    <values><value>48</value></values>
+  </entry>
+
+  <entry id="hist_monthly">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>One history record at the start of each month in place of one every hist_nsteps.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="finidat">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Initial state for a startup run; blank for a cold start. Not read before plan step J2.</desc>
+    <values><value></value></values>
+  </entry>
+
+  <entry id="juelm_path">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Folder of the JuELM package (its Project.toml) that the run loads. Point it at
+      another checkout to run other Julia code without rebuilding e3sm.exe; that
+      checkout's packages must be installed in the depot.</desc>
+    <values><value>$SRCROOT/components/juelm/external_models/JuELM</value></values>
+  </entry>
+
+  <entry id="juelm_depot">
+    <type>char</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>JULIA_DEPOT_PATH of the run. Set by JUELM_DEPOT; blank keeps the environment's.</desc>
+    <values><value>$JUELM_DEPOT</value></values>
+  </entry>
+
+</entry_id>

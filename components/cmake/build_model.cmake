@@ -340,6 +340,15 @@ macro(build_model COMP_CLASS COMP_NAME)
           target_include_directories(${TARGET_NAME} PRIVATE ${MOAB_INCLUDE_DIRS})
         endif()
       endif()
+      if (COMP_NAME STREQUAL "juelm")
+        # JuELM is Julia, run inside this executable through libjulia.
+        # components/juelm/cime_config/buildlib_cmake asks JUELM_JULIA for its headers and
+        # library and writes them to this file. libjulia is found through the rpath.
+        include(${MODELCONF_DIR}/juelm_julia.cmake)
+        target_include_directories(${TARGET_NAME} PRIVATE ${JUELM_JULIA_INCLUDE_DIR})
+        target_link_libraries(${TARGET_NAME} PRIVATE ${JUELM_JULIA_LIBRARY})
+        target_link_options(${TARGET_NAME} INTERFACE "-Wl,-rpath,${JUELM_JULIA_LIB_DIR}")
+      endif()
       if (COMP_NAME STREQUAL "ww3")
 
         set(WW3_SRC_DIR "${PROJECT_SOURCE_DIR}/ww3/src/WW3/model/src")

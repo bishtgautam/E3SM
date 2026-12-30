@@ -1,0 +1,74 @@
+# STATUS — JuELM
+> The cursor: where the work stands. Rewritten in place each session, never appended to,
+> kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
+> Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
+
+## Current stage: **J0 and J1 done; J2 (infrastructure in Julia) next**
+
+Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
+jELM) in the clone `juELM-scratch/e3sm-juelm`, committed locally, not pushed; JuELM `main` on
+`bishtgautam/JuELM` (private), pushed.
+
+## Decisions
+
+| ID | Question | Decision |
+|---|---|---|
+| D1 | Name | ✅ `juelm` in lowercase (component, compset `I1850JUELM`, namelist `juelm_inparm`), `JuELM` when capitalized (package, prose) |
+| D2 | Where the E3SM checkout lives | ✅ separate clone, `juELM-scratch/e3sm-juelm` on Lacie |
+| D3 | GitHub repo for the library | ✅ `git@github.com:bishtgautam/JuELM.git` (private, created by the owner 2026-12-29); submodule `components/juelm/external_models/JuELM` |
+| D4 | Dust, TOP and fineTOP | ✅ at the end of local development (J9), after mixed cells |
+| D5 | Order of platforms | ✅ CPU and everything else locally first (J0–J10); then Perlmutter CPU (J11); then Perlmutter GPU (J12) |
+| D6 | Embedding | ✅ (in use) libjulia + `@cfunction` table; sysimage or compiled library in J10 |
+| D7 | Fortran/Julia split | ✅ (in use) thin Fortran, jELM's entry points |
+| D8 | Julia depot | ✅ on Lacie: `JULIA_DEPOT_PATH=juELM-scratch/julia-depot` |
+
+## Tracker
+
+Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
+
+| Step | What | State | Evidence / notes |
+|---|---|---|---|
+| J0.1 | E3SM clone on Lacie, branch checked out, submodules | ✅ | `juELM-scratch/e3sm-juelm`, 1.7 GB; submodules cime, ekat, mct, scorpio(_classic), and ELM's fates, mpp, sbetr (ELM's configure needs their sources) |
+| J0.2 | Julia depot on Lacie, Julia 1.12 pinned | ✅ | Julia 1.12.6 copied to `juELM-scratch/julia/`; depot `julia-depot/`; `env.sh`; `[compat] julia = "1.12"` + Manifest |
+| J0.3 | `JuELM` skeleton loads | ✅ | JuELM `7994f81`; `Pkg.test` 15/15 |
+| J0.4 | ELM I1850ELM 1x1_brazil builds from the clone | ✅ | 5 days, cpl history every step: 72 land fields × 240 steps identical to `jELM-scratch/coupler_reference/1x1_brazil` (`tools/compare_cpl.jl`) |
+| J1.1 | C API, embedding shim and Fortran module; standalone Fortran+MPI test (1 and 4 ranks) | ✅ | ctest on 1, 2, 4 ranks with `-ffpe-trap`: same checksum, restart bit for bit. Start Julia + load JuELM 1.2 s, init 0.3 s, first step ~0.1 s, later steps 6-7 ms (placeholder) |
+| J1.2 | `components/juelm` skeleton and registration | ✅ | compsets `I1850JUELM`, `IJUELM`; build 152 s |
+| J1.3 | `brazil_juelm.sh`; 5-day coupled run with dummy fluxes | ✅ | 1x1_brazil 5 days OK. 7 cells (`scripts/run_cells7.sh`): 1, 3, 7 ranks identical (72 fields × 96 steps), and 1 day + 1 day from restart identical to 2 days |
+| J2 | Infrastructure: params, surface, subgrid, init, DATM reader, elmdiag replay harness, standalone driver | ⬜ | |
+| J3a | Albedo, SNICAR, radiation, SP phenology | ⬜ | |
+| J3b | Canopy and ground fluxes, photosynthesis | ⬜ | |
+| J3c | Soil temperature | ⬜ | |
+| J3d | Soil hydrology, drainage | ⬜ | |
+| J3e | Snow hydrology, balance check | ⬜ | |
+| J3f | Full step standalone: Brazil 12 months, wrussia 4 months against baselines | ⬜ | |
+| J4 | Vegetated land in E3SM: coupler_reference, restart, 1/3/7-rank identity | ⬜ | |
+| J5 | Urban | ⬜ | |
+| J6 | Lake | ⬜ | |
+| J7 | Glacier | ⬜ | |
+| J8 | Mixed cells, history parity, year-long three-way comparison | ⬜ | |
+| J9 | Dust, TOP, fineTOP | ⬜ | |
+| J10 | Laptop performance | ⬜ | |
+| J11 | Perlmutter CPU | ⬜ | |
+| J12 | Perlmutter GPU | ⬜ | |
+
+## Physics ledger (filled from J3 on)
+
+| Module | Ported | Replay validated | Coupled validated |
+|---|---|---|---|
+
+## Placeholder physics
+
+`src/main/coupled.jl` holds a placeholder (one temperature per cell relaxing to `Sa_tbot`). It is
+replaced from J2/J3 on; until then a JuELM case is a plumbing test, not a land model.
+
+## Outstanding bugs
+
+None.
+
+## Notes for next steps
+
+- NCDatasets brings HDF5_jll/NetCDF_jll and MPI jlls into e3sm.exe. Fine on the laptop (macOS
+  two-level namespaces); check for clashes with Cray's netCDF/HDF5/MPICH on Perlmutter (J11),
+  else point NetCDF_jll at the system library through Preferences.
+- The case name of `brazil_juelm.sh` uses the clone's HEAD hash.

@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+
+"""
+Prepare the build of the JuELM component (juelm): its source folders, how to
+compile against and link the Julia that will run the model, and JuELM's Julia
+packages installed and precompiled in the depot, so that ranks do not compile at
+run time.
+"""
+import os, subprocess, sys
+
+_CIMEROOT = os.environ.get("CIMEROOT")
+if _CIMEROOT is None:
+    raise SystemExit("ERROR: must set CIMEROOT environment variable")
+sys.path.append(os.path.join(_CIMEROOT, "scripts", "Tools"))
+
+from standard_script_setup import *
+from CIME.buildlib import parse_input
+from CIME.case     import Case
+from CIME.utils    import expect
+
+logger = logging.getLogger(__name__)
+
+# Run by JUELM_JULIA: prints its header folder, library folder and version, one a line.
+_QUESTION = ('println(abspath(Sys.BINDIR, Base.INCLUDEDIR, "julia")); '
+             'println(abspath(Sys.BINDIR, Base.LIBDIR)); println(VERSION)')
+
+###############################################################################
+def buildlib(bldroot, installpath, case):
+###############################################################################
+    caseroot = case.get_value("CASEROOT")
+    srcroot  = case.get_value("SRCROOT")
+    julia    = case.get_value("JUELM_JULIA")
+    depot    = case.get_value("JUELM_DEPOT")
+    confdir  = os.path.join(case.get_value("CASEBUILD"), "juelmconf")
+    juelm    = os.path.join(srcroot, "components", "juelm", "external_models", "JuELM")
+    expect(os.path.isfile(os.path.join(juelm, "Project.toml")),
+           "No JuELM at {}: run git submodule update --init {}".format(juelm, juelm))
+
+    env = dict(os.environ)
+    if depot:
+        env["JULIA_DEPOT_PATH"] = depot
+    asked = subprocess.run([julia, "--startup-file=no", "-e", _QUESTION], env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+    expect(asked.returncode == 0,
+           "JUELM_JULIA={} does not run:\n{}\nSet it with ./xmlchange JUELM_JULIA=<julia>"
+           .format(julia, asked.stderr))
+    lines = asked.stdout.strip().splitlines()[-3:]
+    answer = {"include": lines[0], "libdir": lines[1], "version": lines[2]}
+    libs = [f for f in os.listdir(answer["libdir"])
+            if f in ("libjulia.dylib", "libjulia.so")]
+    expect(libs, "No libjulia in {}".format(answer["libdir"]))
+    answer["library"] = os.path.join(answer["libdir"], libs[0])
+    logger.info("JuELM: Julia %s, %s", answer["version"], answer["library"])
+
+    # Install and precompile JuELM's packages once here, not on every rank at run time.
+    done = subprocess.run([julia, "--startup-file=no", "--project=" + juelm, "-e",
+                           "using Pkg; Pkg.instantiate(); Pkg.precompile(); import JuELM"],
+                          env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          universal_newlines=True)
+    logger.info(done.stdout)
+    expect(done.returncode == 0, "JuELM's Julia packages failed to install or precompile:\n{}"
+           .format(done.stdout))
+
+    with open(os.path.join(confdir, "Filepath"), "w") as fd:
+        fd.write("{0}/SourceMods/src.juelm\n"
+                 "{1}/components/juelm/src/main\n"
+                 "{1}/components/juelm/src/cpl\n"
+                 "{2}/csrc\n"
+                 "{2}/include\n".format(caseroot, srcroot, juelm))
+    with open(os.path.join(confdir, "CIME_cppdefs"), "w") as fd:
+        fd.write("")
+    with open(os.path.join(confdir, "juelm_julia.cmake"), "w") as fd:
+        fd.write('set(JUELM_JULIA_INCLUDE_DIR "{include}" "{juelm}/include")\n'
+                 'set(JUELM_JULIA_LIBRARY "{library}")\n'
+                 'set(JUELM_JULIA_LIB_DIR "{libdir}")\n'.format(juelm=juelm, **answer))
+
+###############################################################################
+def _main_func():
+###############################################################################
+    caseroot, libroot, bldroot = parse_input(sys.argv)
+    with Case(caseroot, read_only=False) as case:
+        buildlib(bldroot, libroot, case)
+
+if __name__ == "__main__":
+    _main_func()
