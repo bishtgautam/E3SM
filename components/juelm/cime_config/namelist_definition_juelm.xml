@@ -84,6 +84,15 @@
     <values><value>.false.</value></values>
   </entry>
 
+  <entry id="use_finetop_rad">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Light on the sloping terrain of a grid cell (ELM's fineTOP), not with use_top_solar_rad. Needs
+    SLOPE_DEG, ASPECT_DEG, SKY_VIEW_FACTOR, TERRAIN_CONFIG_FACTOR and HORIZON_ANGLE_DEG in fsurdat.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="finidat">
     <type>char</type>
     <category>juelm</category>

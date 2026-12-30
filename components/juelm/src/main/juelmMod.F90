@@ -60,17 +60,19 @@ contains
     character(len=CL)  :: fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging
     character(len=CL)  :: finidat, juelm_path, juelm_depot
     real(r8)           :: co2_ppmv
-    logical            :: use_top_solar_rad
+    logical            :: use_top_solar_rad, use_finetop_rad
     character(len=CXX) :: options
     character(len=64)  :: numbers(5)
     integer :: unit, ierr, mine
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad
+         co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
+         use_finetop_rad
 
     case_name = case
     finidat = ' '
     juelm_depot = ' '
     use_top_solar_rad = .false.
+    use_finetop_rad = .false.
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
@@ -91,6 +93,7 @@ contains
        write(iulog,*) 'JuELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
        if (finidat /= ' ') write(iulog,*) 'JuELM: starts from  = ', trim(finidat)
        if (use_top_solar_rad) write(iulog,*) 'JuELM: TOP          = on (use_top_solar_rad)'
+       if (use_finetop_rad)   write(iulog,*) 'JuELM: fineTOP      = on (use_finetop_rad)'
        call shr_sys_flush(iulog)
     end if
 
@@ -111,7 +114,8 @@ contains
          'nlat='//trim(numbers(5))//new_line('a')// &
          'start_ymd='//trim(numbers(4))//new_line('a')// &
          'finidat='//trim(finidat)//new_line('a')// &
-         'use_top_solar_rad='//merge('1', '0', use_top_solar_rad)//new_line('a')
+         'use_top_solar_rad='//merge('1', '0', use_top_solar_rad)//new_line('a')// &
+         'use_finetop_rad='//merge('1', '0', use_finetop_rad)//new_line('a')
 
     call check(juelm_start(trim(juelm_path)//c_null_char, trim(juelm_depot)//c_null_char), &
          'start')
