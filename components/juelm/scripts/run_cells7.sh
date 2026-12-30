@@ -4,6 +4,8 @@
 # restart files. Coupler history every step; compare with tools/compare_cpl.jl.
 #
 #   ./run_cells7.sh <e3sm.exe built for juelm>        output in coupled/cells7_{np1,np3,np7,rst}
+#   CELLS=mixed ./run_cells7.sh <e3sm.exe>            jELM's seven f19 cells with glacier, lake and
+#                                                     urban land; output in coupled/mixed_{np1,np3,np7,rst}
 #
 # The executable does not depend on the grid, so the 7-cell case is only set up (for its
 # namelists), not built.
@@ -11,8 +13,10 @@ set -eo pipefail
 EXE=${1:?usage: run_cells7.sh <e3sm.exe>}
 . /Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch/env.sh
 IN=$JUELM_SCRATCH/../jELM-scratch/inputs
+INPUTDATA=${INPUTDATA:-$HOME/projects/e3sm/cesm-inputdata}
 CASE=$JUELM_SCRATCH/cases/cells7.I1850JUELM
 OUT=$JUELM_SCRATCH/coupled
+CELLS=${CELLS:-cells7}
 
 if [ ! -d "$CASE" ]; then
   cd $E3SM_JUELM/cime/scripts
@@ -39,16 +43,21 @@ run() {  # run <dir> <ranks>
 fresh() {  # fresh <dir> <ranks>: a copy of the case's namelists with that many ranks
   rm -rf "$1"; mkdir -p "$1"
   cp $CASE/run/*_in $CASE/run/*.nml $CASE/run/datm.streams.txt.* "$1"/
+  if [ "$CELLS" = mixed ]; then
+    sed -i '' "s|$IN/domain_bgcscout7.nc|$IN/domain.lnd.f19.seven_mixed_cells.nc|g" "$1/lnd_in" "$1/datm_in"
+    sed -i '' "s|$IN/surfdata_bgcscout7.nc|$INPUTDATA/lnd/clm2/surfdata_map/surfdata_1.9x2.5_simyr1850_c180306.nc|" "$1/lnd_in"
+    grep -q seven_mixed_cells "$1/lnd_in" || { echo "domain not replaced in $1"; exit 1; }
+  fi
   sed -i '' -E "s/^( *[a-z]+_ntasks *= *).*/\1$2/" "$1/drv_in"
   sed -i '' -E "s|^( *diro *= *).*|\1'.'|" "$1"/*_modelio.nml
 }
 
 mkdir -p $OUT
-for n in 1 3 7; do fresh $OUT/cells7_np$n $n; done
-run $OUT/cells7_np1 1 & run $OUT/cells7_np3 3 & run $OUT/cells7_np7 7 & wait
+for n in 1 3 7; do fresh $OUT/${CELLS}_np$n $n; done
+run $OUT/${CELLS}_np1 1 & run $OUT/${CELLS}_np3 3 & run $OUT/${CELLS}_np7 7 & wait
 
 # Restart: 1 day, then continue 1 day from the restart files.
-R=$OUT/cells7_rst
+R=$OUT/${CELLS}_rst
 fresh $R 3
 sed -i '' -E "s/^( *stop_n *= *).*/\11/" $R/drv_in
 run $R 3
