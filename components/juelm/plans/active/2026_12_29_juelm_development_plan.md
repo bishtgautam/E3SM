@@ -210,11 +210,10 @@ Validation:
 - Use the change in `SOILICE`, not `QICE_MELT` (README note).
 - Remember kELM's glacier finidat fix (`9ee9ece4ae`: `ftdd`/`ftid`/`ftii` and the albedos).
 
-### J8 Mixed cells and history parity
+### J8 Mixed cells
 - `nhcell_mixed`, and `CELLS=mixed` on 1, 3 and 7 ranks.
-- History parity with kELM v1.0 (`hist_fincl`, `nhtfrq`, `mfilt`).
-- The three-way comparison ELM / kELM-v1.0 / JuELM over a year
-  (`jELM-scratch/compare/elm_kelm_jelm_year.md` method).
+- J4 leftovers: `finidat` start; one month at Brazil through E3SM against the ELM baseline.
+- History parity and the year comparison moved to J9b (owner, 2026-12-30).
 
 ### J9 Dust, TOP and fineTOP (last physics, D4)
 - Dust emission (`DUST`) and its export, then TOP (`use_top_solar_rad`) and fineTOP
@@ -223,7 +222,23 @@ Validation:
   `ft7_finetop_*` and `ft4_finetop_*`; cases `top4_top`/`top4_pp`, `topgla4_top`,
   `ft7_finetop`/`ft7_pp` and `ft4_finetop`, with the porting notes in `jELM-scratch/README.md`.
 
-Exit: JuELM covers kelm-v1.0 SP on the laptop.
+### J9b History output (added 2026-12-30)
+Done after J9, so the year comparison covers dust too.
+- A cell-mean history tape like ELM's and kELM v1.0's h0: per-field averaging over patches,
+  columns and landunits with ELM's rules (p2c, c2l with the urban `urbanf`/`urbans` scales,
+  l2g; fields with no value over a landunit skipped or zero, as in kELM's
+  `History.cpp` SetUrbanRule/SetLakeRule/SetGlacierRule).
+- Namelist control as kELM's: `hist_fincl` (field list), `hist_empty_htapes`, `hist_nhtfrq`
+  (0 monthly, -N hourly, N steps), `hist_mfilt`; averages by default, instantaneous where ELM
+  writes them. The present per-patch/per-landunit h1 tape stays as a debugging tape.
+- Fields: at least kELM's year list (`jELM-scratch/scripts/run_year.sh`: TG ... SNOW, 57 fields).
+- Validation: hourly and monthly tapes against ELM's h0 at the eight single cells and
+  nhcell_mixed; written on 1, 3 and 7 ranks identical; restart in mid-month gives the same
+  monthly mean.
+- The three-way comparison ELM / kELM-v1.0 / JuELM over a year at the eight cells
+  (`jELM-scratch/compare/elm_kelm_jelm_year.md` method, `compare_three.py`).
+
+Exit: JuELM covers kelm-v1.0 SP on the laptop, with its history output.
 
 ### J10 Laptop performance
 - Sysimage or a compiled library.
@@ -236,7 +251,7 @@ Exit: JuELM covers kelm-v1.0 SP on the laptop.
 - Julia module or juliaup in `$HOME`; depot on `/global/common/software` (shared read-only) or
   `$SCRATCH`; precompile or build a sysimage once, not on every rank.
 - Cray MPICH, gnu. Check Julia's signal handling under Cray MPICH first.
-- Repeat the J4, J8 and J9 checks.
+- Repeat the J4, J8, J9 and J9b checks.
 - Scaling runs, borrowing `components/kelm/scripts/scaling_cases.sh`.
 
 ### J12 Perlmutter GPU
