@@ -3,7 +3,7 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J0 and J1 done; J2 (infrastructure in Julia) next**
+## Current stage: **J2 mostly done (exit criterion met); J3a (radiation) next**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, committed locally, not pushed; JuELM `main` on
@@ -35,7 +35,7 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J1.1 | C API, embedding shim and Fortran module; standalone Fortran+MPI test (1 and 4 ranks) | ✅ | ctest on 1, 2, 4 ranks with `-ffpe-trap`: same checksum, restart bit for bit. Start Julia + load JuELM 1.2 s, init 0.3 s, first step ~0.1 s, later steps 6-7 ms (placeholder) |
 | J1.2 | `components/juelm` skeleton and registration | ✅ | compsets `I1850JUELM`, `IJUELM`; build 152 s |
 | J1.3 | `brazil_juelm.sh`; 5-day coupled run with dummy fluxes | ✅ | 1x1_brazil 5 days OK. 7 cells (`scripts/run_cells7.sh`): 1, 3, 7 ranks identical (72 fields × 96 steps), and 1 day + 1 day from restart identical to 2 days |
-| J2 | Infrastructure: params, surface, subgrid, init, DATM reader, elmdiag replay harness, standalone driver | ⬜ | |
+| J2 | Infrastructure: params, surface, subgrid, init, DATM reader, elmdiag replay harness, standalone driver | 🟡 | JuELM `796c1f4`, `Pkg.test` 153/153. Against records of brazil_wet and wrussia_winter: soil properties, layers, micro_sigma, h2osfc_thresh, root fractions within 1e-14; DATM Qian forcing (orbit, bilinear map, linear/nearest/coszen interpolation, CLMNCEP derivations) within 1e-14 (solar 1e-10 W/m2) over all 96 steps; site parameters and the finidat state equal ELM's step-0 inputs bit for bit (exit criterion). Left: replay harness (grows with J3 kernels), standalone driver and its history writer (J3f) |
 | J3a | Albedo, SNICAR, radiation, SP phenology | ⬜ | |
 | J3b | Canopy and ground fluxes, photosynthesis | ⬜ | |
 | J3c | Soil temperature | ⬜ | |
