@@ -39,6 +39,22 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
 `brazil_juelm.sh`, the laptop checkout `e3sm-elmxx/cime/scripts/`): `brazil_juelm.sh` (case at
 1x1_brazil), `run_cells7.sh <exe>` (7 cells on 1/3/7 ranks + restart), `clone_e3sm_juelm.sh`.
 
+## Perlmutter setup
+
+`scripts/perlmutter/` (the laptop scripts above do not work there):
+
+- `env.sh`: source it for `JUELM_JULIA`, the depot and `jl`. Julia 1.12.6 (official tarball)
+  and the depot are in `/global/common/software/m5263/gbisht/juelm`, readable only by the
+  owner. Compute nodes cannot write there, so packages are installed and precompiled on a
+  login node (by `buildlib_cmake`, or `jl -e 'using Pkg; Pkg.instantiate()'`). NERSC's
+  `julia` modules are not used.
+- `brazil_juelm.sh pm-cpu`: makes and builds the 1x1_brazil case. Its `e3sm.exe` serves every grid.
+- `f09_juelm.sh pm-cpu`: a global f09 case with that executable. `KIND=natural|urban|lake|glacier|mixed|stock`
+  picks kELM's f09 inputs (`e3sm-elmxx/cime/scripts/global_f09/inputs`), for which ELM and kELM
+  runs of a year exist.
+- `compare_f09.py <ELM run> <JuELM run> [<kELM run>]`: monthly h0, differences from ELM side by side.
+- Cases go to `$PSCRATCH/juelm/cases` (purged). Accounts: m5451 (pm-cpu), gen0010_g (pm-gpu).
+
 ## Running a case — gotchas
 
 1. `--driver mct` is required (`buildnml` asserts it); this repo defaults to moab.
