@@ -59,6 +59,8 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
 - `compare_spread.py`: differences from ELM next to what ELM differs from itself after a 1e-13 change.
 - `compare_f09.py <ELM run> <JuELM run> [<kELM run>]`: monthly h0, differences from ELM side by side.
 - `compare_f09_year.py <ELM run> juelm=<run> kelm=<run> jelm=<run> --pass juelm`: a whole year, with the pass test.
+- `env_gpu.sh`: Julia with the GPU packages. JuELM `gpu/bench.jl both <cpl.hi folder> <lnd_in>` compares and times
+  the vegetated column on a GPU and the CPU.
 - Cases go to `$PSCRATCH/juelm/cases` (purged). Accounts: m5451 (pm-cpu), gen0010_g (pm-gpu).
 
 ## Running a case — gotchas
