@@ -52,6 +52,9 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
 - `f09_juelm.sh pm-cpu`: a global f09 case with that executable. `KIND=natural|urban|lake|glacier|mixed|stock`
   picks kELM's f09 inputs (`e3sm-elmxx/cime/scripts/global_f09/inputs`), for which ELM and kELM
   runs of a year exist.
+- `cut_cells.py`, `run_cells.sh`, `compare_cells.py`: cut a few cells out of f09, run ELM and JuELM (and
+  copies with roundoff added to the inputs) with a record of every step, and find where they part.
+- `compare_spread.py`: differences from ELM next to what ELM differs from itself after a 1e-13 change.
 - `compare_f09.py <ELM run> <JuELM run> [<kELM run>]`: monthly h0, differences from ELM side by side.
 - Cases go to `$PSCRATCH/juelm/cases` (purged). Accounts: m5451 (pm-cpu), gen0010_g (pm-gpu).
 
