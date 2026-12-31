@@ -2,8 +2,9 @@ module juelmMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! The parts of JuELM that belong to E3SM: namelist, domain, decomposition, and
-  ! restart and history across ranks. The land model itself is Julia (the JuELM
+  ! The parts of JuELM that belong to E3SM: namelist, domain, decomposition, the
+  ! input files (juelmInputMod: read with PIO, each rank its own cells, as kELM's
+  ! wrappers do), and restart (juelmRestMod) and history across ranks. The land model itself is Julia (the JuELM
   ! package in external_models/JuELM), reached through its Fortran bindings
   ! juelm_mod (external_models/JuELM/include/juelm_mod.F90).
   !
@@ -15,6 +16,9 @@ module juelmMod
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype
   use iso_c_binding, only : c_null_char
   use juelm_mod
+  use juelmInputMod, only : juelm_read_inputs
+  use juelmDecompMod, only : decomp_init
+  use juelmRestMod , only : juelm_rest_write, juelm_rest_read
   use pio
   use mpi
 
@@ -39,6 +43,7 @@ module juelmMod
 
   integer :: ncell_all = 0             ! land cells of all ranks
   integer, allocatable :: counts(:), starts(:)
+  integer, allocatable :: positions(:) ! of this rank's cells among all land cells, by grid index
   integer :: npatch, nrestart, nhistory  ! patches by cell, and values by cell
   integer :: hist_nsteps = 48
   logical :: hist_monthly = .false.
@@ -63,13 +68,14 @@ contains
     logical            :: use_top_solar_rad, use_finetop_rad
     character(len=CXX) :: options
     character(len=64)  :: numbers(5)
-    integer :: unit, ierr, mine
+    integer :: unit, ierr, mine, kinds, all_kinds
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
          use_finetop_rad
 
     case_name = case
     finidat = ' '
+    fsurdat = ' '
     juelm_depot = ' '
     use_top_solar_rad = .false.
     use_finetop_rad = .false.
@@ -85,6 +91,7 @@ contains
 
     call read_domain(inst_name, fatmlndfrc)
     call decompose()
+    call decomp_init(inst_name, ncell_all, positions)
 
     if (masterproc) then
        write(iulog,*) 'JuELM: package      = ', trim(juelm_path)
@@ -119,10 +126,14 @@ contains
 
     call check(juelm_start(trim(juelm_path)//c_null_char, trim(juelm_depot)//c_null_char), &
          'start')
+    ! The library opens no file: the input files are read here and handed over.
+    if (fsurdat /= ' ') call juelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, &
+         fsnowaging, ni*nj, cells)
     call check(juelm_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
-         cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine), 'init')
+         cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine, kinds), 'init')
     call mpi_allreduce(mine, npatch, 1, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
-    call check(juelm_build(npatch, nrestart, nhistory), 'build')
+    call mpi_allreduce(kinds, all_kinds, 1, MPI_INTEGER, MPI_BOR, mpicom_lnd, ierr)
+    call check(juelm_build(npatch, all_kinds, nrestart, nhistory), 'build')
 
   end subroutine juelm_lnd_init
 
@@ -180,16 +191,13 @@ contains
   subroutine juelm_write_restart(nstep, ymd, tod)
 
     integer, intent(in) :: nstep, ymd, tod
-    real(r8), allocatable :: all_cells(:,:)
     character(len=CL) :: path
     integer :: unit
 
-    call gather('restart', nrestart, all_cells)
-    if (.not. masterproc) return
     write(path,'(2a,i4.4,2("-",i2.2),"-",i5.5,a)') trim(case_name), '.juelm.r.', ymd/10000, &
          mod(ymd/100,100), mod(ymd,100), tod, '.nc'
-    call check(juelm_save_restart(trim(path)//c_null_char, all_cells, size(all_cells), &
-         nstep), 'save_restart')
+    call juelm_rest_write(path, nstep, cells, lat_g(cells), lon_g(cells))
+    if (.not. masterproc) return
     open(newunit=unit, file='rpointer.lnd', action='write', status='replace')
     write(unit,'(a)') trim(path)
     close(unit)
@@ -201,7 +209,7 @@ contains
   !-----------------------------------------------------------------------
   subroutine juelm_read_restart(nstep)
     !
-    ! Every rank reads its own cells from the file that rpointer.lnd names.
+    ! Every rank reads its own cells from the file that rpointer.lnd names (PIO).
     !
     integer, intent(out) :: nstep
     character(len=CL) :: path
@@ -211,7 +219,7 @@ contains
     if (ierr == 0) read(unit,'(a)',iostat=ierr) path
     if (ierr /= 0) call shr_sys_abort('JuELM: cannot read rpointer.lnd')
     close(unit)
-    call check(juelm_load_restart(trim(path)//c_null_char, nstep), 'load_restart')
+    call juelm_rest_read(path, nstep, cells)
     if (masterproc) write(iulog,*) 'JuELM: read restart ', trim(path), ', step ', nstep
 
   end subroutine juelm_read_restart
@@ -263,6 +271,7 @@ contains
 
     owner = [(mod(i-1, npes), i = 1, ncell_all)]
     cells = pack(land, owner == iam)
+    positions = pack([(i, i = 1, ncell_all)], owner == iam)
     ncell = size(cells)
 
     allocate(counts(npes), starts(npes))
