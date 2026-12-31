@@ -58,6 +58,7 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
   them in both models or in neither (`ELM_NML`, `JUELM_NML` of `run_cells.sh`).
 - `compare_spread.py`: differences from ELM next to what ELM differs from itself after a 1e-13 change.
 - `compare_f09.py <ELM run> <JuELM run> [<kELM run>]`: monthly h0, differences from ELM side by side.
+- `compare_f09_year.py <ELM run> juelm=<run> kelm=<run> jelm=<run> --pass juelm`: a whole year, with the pass test.
 - Cases go to `$PSCRATCH/juelm/cases` (purged). Accounts: m5451 (pm-cpu), gen0010_g (pm-gpu).
 
 ## Running a case — gotchas
