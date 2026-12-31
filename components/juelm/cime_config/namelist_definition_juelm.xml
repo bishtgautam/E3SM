@@ -132,7 +132,7 @@
     <type>char</type>
     <category>juelm</category>
     <group>juelm_inparm</group>
-    <desc>Initial state for a startup run; blank for a cold start. Not read before plan step J2.</desc>
+    <desc>An ELM restart file as the initial state of a startup run (all landunits, and the file's leaves and light until the first albedo step); blank for a cold start. Not with TOP or fineTOP yet.</desc>
     <values><value></value></values>
   </entry>
 

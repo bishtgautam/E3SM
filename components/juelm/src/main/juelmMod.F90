@@ -17,7 +17,7 @@ module juelmMod
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype
   use iso_c_binding, only : c_null_char
   use juelm_mod
-  use juelmInputMod, only : juelm_read_inputs
+  use juelmInputMod, only : juelm_read_inputs, juelm_read_finidat
   use juelmDecompMod, only : decomp_init
   use juelmRestMod , only : juelm_rest_write, juelm_rest_read
   use juelmHistMod , only : juelm_hist_init, juelm_hist_step, juelm_hist_final
@@ -146,6 +146,7 @@ contains
     ! The library opens no file: the input files are read here and handed over.
     if (fsurdat /= ' ') call juelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, &
          fsnowaging, ni*nj, cells)
+    if (fsurdat /= ' ' .and. finidat /= ' ') call juelm_read_finidat(inst_name, finidat, ni, cells)
     call check(juelm_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
          cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine, kinds), 'init')
     call mpi_allreduce(mine, npatch, 1, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)

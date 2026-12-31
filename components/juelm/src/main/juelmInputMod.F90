@@ -42,6 +42,7 @@ module juelmInputMod
   private
 
   public :: juelm_read_inputs
+  public :: juelm_read_finidat
 
   integer, parameter :: MAX_DIMS = 8
 
@@ -78,6 +79,119 @@ contains
     call free_iodescs()
 
   end subroutine juelm_read_inputs
+
+  !-----------------------------------------------------------------------
+  subroutine juelm_read_finidat(inst_name, path, ni, cells)
+    !
+    ! An ELM restart file as the initial state (finidat), as kELM's kelmFinidatMod: every
+    ! rank reads each variable whole and keeps the landunits, columns and patches of its
+    ! own cells, which go to JuELM by entity first (in the file's order), with
+    ! "<dimension>_cell", the rank's cell (from 1) of each entity. Which variables: the
+    ! library's list (juelm_names('finidat')); JuELM checks that it has them all.
+    ! A cell's grid index is (jxy-1)*ni + ixy, as the domain file orders the cells.
+    !
+    character(len=*), intent(in) :: inst_name, path
+    integer         , intent(in) :: ni
+    integer         , intent(in) :: cells(:)
+
+    character(len=6), parameter :: PREFIX(3) = [character(len=6) :: 'land1d', 'cols1d', 'pfts1d']
+    character(len=8), parameter :: DIMS(3)   = [character(len=8) :: 'landunit', 'column', 'pft']
+    type(file_desc_t) :: file
+    type(var_desc_t)  :: var
+    character(len=:), allocatable :: names
+    character(len=64) :: name, dimname(MAX_DIMS)
+    integer :: dimlen(MAX_DIMS), dimids(MAX_DIMS)
+    integer :: ndims, xtype, status, first, last, varid, d, e, n, nlev, ngcell, g
+    integer, allocatable :: ixy(:), jxy(:), on_rank(:), gidx(:), ibuf(:)
+    type keep_t
+       integer, allocatable :: e(:)
+    end type keep_t
+    type(keep_t) :: keep(3)
+    real(r8), allocatable :: buf(:), values(:)
+
+    iosys  => shr_pio_getiosys(inst_name)
+    iotype =  shr_pio_getiotype(inst_name)
+    call check(pio_openfile(iosys, file, iotype, trim(path), pio_nowrite), path, 'open')
+
+    ! The rank's cell of each grid cell of the file, 0 if another rank's
+    call check(pio_inq_dimid(file, 'gridcell', d), path, 'gridcell')
+    call check(pio_inq_dimlen(file, d, ngcell), path, 'gridcell')
+    allocate(ixy(ngcell), jxy(ngcell), on_rank(ngcell))
+    call check(pio_inq_varid(file, 'grid1d_ixy', var), path, 'grid1d_ixy')
+    call check(pio_get_var(file, var, ixy), path, 'grid1d_ixy')
+    call check(pio_inq_varid(file, 'grid1d_jxy', var), path, 'grid1d_jxy')
+    call check(pio_get_var(file, var, jxy), path, 'grid1d_jxy')
+    on_rank = 0
+    do g = 1, ngcell
+       do n = 1, size(cells)
+          if ((jxy(g)-1)*ni + ixy(g) == cells(n)) on_rank(g) = n
+       end do
+    end do
+    do n = 1, size(cells)
+       if (count(on_rank == n) /= 1) call shr_sys_abort('JuELM: the finidat '//trim(path)// &
+            ' does not hold the cells of this grid')
+    end do
+
+    ! Each entity's cell on this rank
+    do d = 1, 3
+       call check(pio_inq_dimid(file, trim(DIMS(d)), varid), path, DIMS(d))
+       call check(pio_inq_dimlen(file, varid, n), path, DIMS(d))
+       allocate(gidx(n))
+       call check(pio_inq_varid(file, trim(PREFIX(d))//'_gridcell_index', var), path, 'gridcell_index')
+       call check(pio_get_var(file, var, gidx), path, 'gridcell_index')
+       keep(d)%e = pack([(e, e = 1, n)], on_rank(gidx) > 0)
+       call put('finidat', trim(DIMS(d))//'_cell', real(on_rank(gidx(keep(d)%e)), r8), [size(keep(d)%e)])
+       deallocate(gidx)
+    end do
+
+    names = library_names('finidat')
+    first = 1
+    do while (first <= len(names))
+       last = index(names(first:), ':')
+       last = merge(len(names), first + last - 2, last == 0)
+       name = names(first:last)
+       first = last + 2
+
+       call pio_seterrorhandling(file, PIO_BCAST_ERROR)
+       status = pio_inq_varid(file, trim(name), varid)
+       call pio_seterrorhandling(file, PIO_INTERNAL_ERROR)
+       if (status /= PIO_NOERR) cycle   ! JuELM says which it misses
+       call check(pio_inq_varid(file, trim(name), var), path, name)
+       call describe(file, var, path, name, xtype, ndims, dimids, dimname, dimlen)
+       if (ndims < 1 .or. ndims > 2) call shr_sys_abort('JuELM: finidat variable '//trim(name)// &
+            ' is not by entity, or by entity and level')
+       d = findloc(DIMS, dimname(ndims), 1)
+       if (d == 0) call shr_sys_abort('JuELM: finidat variable '//trim(name)//' is on '//trim(dimname(ndims)))
+       nlev = 1
+       if (ndims == 2) nlev = dimlen(1)
+       allocate(buf(nlev*dimlen(ndims)))
+       if (xtype == PIO_INT) then
+          allocate(ibuf(size(buf)))
+          call check(pio_get_var(file, var, ibuf), path, name)
+          buf = real(ibuf, r8)
+          deallocate(ibuf)
+       else
+          call check(pio_get_var(file, var, buf), path, name)
+       end if
+       call mark_missing(file, varid, buf)
+       ! (level, entity) on the file -> (entity, level) of this rank's entities
+       n = size(keep(d)%e)
+       allocate(values(n*nlev))
+       do g = 1, nlev
+          do e = 1, n
+             values((g-1)*n + e) = buf((keep(d)%e(e)-1)*nlev + g)
+          end do
+       end do
+       if (ndims == 1) then
+          call put('finidat', name, values, [n])
+       else
+          call put('finidat', name, values, [n, nlev])
+       end if
+       deallocate(buf, values)
+    end do
+    call pio_closefile(file)
+
+  end subroutine juelm_read_finidat
 
   !-----------------------------------------------------------------------
   subroutine read_surface(path, ngrid, cells)
