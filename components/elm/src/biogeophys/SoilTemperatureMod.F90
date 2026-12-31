@@ -1308,7 +1308,7 @@ contains
     ! !USES:
       !$acc routine seq
     use elm_varpar       , only : nlevsno, nlevgrnd,nlevurb
-    use elm_varctl       , only : iulog
+    use elm_varctl       , only : iulog, use_soil_freezing_fix
     use elm_varcon       , only : tfrz, hfus, grav
     use column_varcon    , only : icol_roof, icol_sunwall, icol_shadewall, icol_road_perv
     use landunit_varcon  , only : istsoil, istcrop, istice_mec,istice
@@ -1575,7 +1575,7 @@ contains
                         if (j <= 0) then
                            h2osoi_ice(c,j) = min(wmass0(c,j), wice0(c,j)-xm(c,j))  ! snow
                         else
-                           if (supercool(c,j) > 0._r8) then
+                           if (use_soil_freezing_fix .and. supercool(c,j) > 0._r8) then
                               ! The water left unfrozen at the temperature the layer reaches,
                               ! not at the colder one it had before the freezing warmed it.
                               if (j == snl(c)+1) then

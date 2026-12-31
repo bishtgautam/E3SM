@@ -75,6 +75,7 @@ contains
     use elm_varcon      , only : denh2o, denice, spval, hfus, tfrz, cpliq, cpice
     use elm_varpar      , only : nlevsno, nlevgrnd, nlevsoi
     use elm_varctl      , only : iulog, use_extrasnowlayers, use_lake_wat_storage, use_firn_percolation_and_compaction
+    use elm_varctl      , only : use_lake_snow_sublimation_fix
     use elm_time_manager, only : get_step_size
     use SnowHydrologyMod, only : SnowCompaction, CombineSnowLayers, SnowWater, BuildSnowFilter
     use SnowHydrologyMod, only : DivideSnowLayers, DivideExtraSnowLayers, SnowCapping
@@ -431,9 +432,11 @@ contains
                h2osno(c) = h2osno(c) + (-qflx_sub_snow(p)+qflx_dew_snow(p))*dtime
             end if
             h2osno(c) = max(h2osno(c), 0._r8)
-            ! All the snow sublimates: leave none. h2osno - (h2osno/dtime)*dtime can leave a
-            ! roundoff residue, whose snow_depth / h2osno would then set the depth of later frost.
-            if (qflx_sub_snow(p) > 0._r8 .and. qflx_sub_snow(p) >= h2osno_temp/dtime) h2osno(c) = 0._r8
+            if (use_lake_snow_sublimation_fix) then
+               ! h2osno - (h2osno/dtime)*dtime can leave a roundoff residue, whose
+               ! snow_depth / h2osno would then set the depth of later frost.
+               if (qflx_sub_snow(p) > 0._r8 .and. qflx_sub_snow(p) >= h2osno_temp/dtime) h2osno(c) = 0._r8
+            end if
             if (h2osno_temp > 0._r8) then
                snow_depth(c) = snow_depth(c) * h2osno(c) / h2osno_temp
             else

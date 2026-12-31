@@ -393,6 +393,12 @@ module elm_varctl
   logical, public :: use_snicar_ad       = .true.
   logical, public :: use_extrasnowlayers = .false.
   logical, public :: use_firn_percolation_and_compaction  = .false.
+  logical, public :: use_soil_freezing_fix = .false.          ! unfrozen water of a freezing soil layer at the temperature it reaches
+  logical, public :: use_lake_snow_sublimation_fix = .false.  ! snow without layers on a lake that sublimates completely leaves none
+  logical, public :: use_frost_dew_roundoff_fix = .false.     ! ground within roundoff of freezing gets dew, not frost
+  !$acc declare copyin(use_soil_freezing_fix)
+  !$acc declare copyin(use_lake_snow_sublimation_fix)
+  !$acc declare copyin(use_frost_dew_roundoff_fix)
   logical, public :: use_vancouver       = .false.
   logical, public :: use_mexicocity      = .false.
   logical, public :: use_noio            = .false.

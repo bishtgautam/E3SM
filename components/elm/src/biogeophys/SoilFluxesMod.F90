@@ -8,7 +8,7 @@ module SoilFluxesMod
   use shr_log_mod	, only : errMsg => shr_log_errMsg
   use decompMod		, only : bounds_type
   use abortutils	, only : endrun
-  use elm_varctl	, only : iulog, use_firn_percolation_and_compaction, use_finetop_rad
+  use elm_varctl	, only : iulog, use_firn_percolation_and_compaction, use_finetop_rad, use_frost_dew_roundoff_fix
   use perf_mod, only: t_startf, t_stopf
   use elm_varpar	, only : nlevsno, nlevgrnd, nlevurb, max_patch_per_col
   use atm2lndType	, only : atm2lnd_type
@@ -70,6 +70,7 @@ contains
     !
     ! !LOCAL VARIABLES:
     integer  :: p,c,t,g,j,pi,l                                     ! indices
+    logical  :: frost                                              ! condensation on snow is frost, not dew
     integer  :: fc,fp                                              ! lake filtered column and pft indices
     real(r8) :: egsmax(bounds%begc:bounds%endc)                    ! max. evaporation which soil can provide at one time step
     real(r8) :: egirat(bounds%begc:bounds%endc)                    ! ratio of topsoil_evap_tot : egsmax
@@ -348,7 +349,10 @@ contains
             end if
             qflx_sub_snow(p) = qflx_ev_snow(p) - qflx_evap_grnd(p)
          else
-            if (t_grnd(c) < tfrz) then
+            frost = t_grnd(c) < tfrz
+            ! Snow, soil and surface water at tfrz: their weighted mean t_grnd is off by roundoff.
+            if (use_frost_dew_roundoff_fix) frost = t_grnd(c) < tfrz - 1.e-9_r8
+            if (frost) then
                qflx_dew_snow(p) = abs(qflx_ev_snow(p))
             else
                qflx_dew_grnd(p) = abs(qflx_ev_snow(p))
