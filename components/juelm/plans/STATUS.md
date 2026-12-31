@@ -3,12 +3,12 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J9b PIO input and J9c PIO restart done; J9d PIO history in progress; J9c finidat start open**
+## Current stage: **J9b PIO input, J9c PIO restart and J9d PIO history done; J9c finidat start open**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed only to the `laptop` remote (not GitHub
 without the owner's approval); JuELM `main` on `bishtgautam/JuELM` (private), pushed, at
-`4a7f1f5` (the submodule's commit).
+`6f458f6` (the submodule's commit).
 
 ## Decisions
 
@@ -51,7 +51,7 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J9 | Dust, TOP, fineTOP | ✅ | Dust ✅ JuELM `a53b281`, `Pkg.test` 1677/1677: DUSTMod scheme 1 (`biogeochem/dust.jl`, jELM `dust.py` as template). `test_dust.jl` replays nine windows patch by patch within 1e-12; coupled Fall_flxdst1-4 now compared (pamir_gla20 within 2e-13 for 32 steps). TOP ✅ JuELM `d0613d6`, `Pkg.test` 2157/2157: `biogeophys/top.jl` (jELM `terrain.py` relief_factors and `on_relief`), on soil, lake and glacier light; option `use_top_solar_rad` (namelist and juelmMod.F90). Records of top4_* and topgla4_* within 1e-9; coupled top4 and topgla4, all eight cells within 1e-9 for 72 steps (without TOP 1e-2 or more), restart exact. fineTOP ✅ JuELM `b9a8e0d`, `Pkg.test` 2575/2575: `biogeophys/finetop.jl` (jELM `terrain.py`): incidence on the slope, light and longwave on the slope with the surroundings, albedo and longwave seen from above; slope in SNICAR, two-stream, emissivity and longwave; urban stays level; option `use_finetop_rad`. Records of ft4_* and ft7_* within 1e-9; coupled ft4 and ft7, all eleven cells within 1e-9 for 72 steps (without fineTOP 1e-2 or more), restart exact. Test harness adds up next_sw_calday as E3SM does (azimuth at negative longitudes) |
 | J9b | Parallel input through PIO (fsurdat, params, SNICAR), library takes arrays (D7 revised) | ✅ | JuELM `4a7f1f5`, `Pkg.test` 2575/2575. `juelmInputMod.F90` reads each input with PIO (fsurdat: each rank its own cells, kELM's decomposition; the small files whole) and hands the arrays over (`juelm_put_input`, C API 2); `juelmDecompMod.F90` holds the decompositions. The library opens no input file in E3SM. Kinds of land are or-ed over ranks before `build`. Check: `JUELM_CHECK_INPUTS=1` has JuELM compare the host's arrays with the files (equal on every rank). mixed (1, 3, 7 ranks), ft7 and topgla4 (1, 3 ranks): bit for bit with the runs in which Julia read the files (72 fields × 96 steps) |
 | J9c | Restart and finidat through PIO | 🟡 | **Restart ✅** (JuELM `4a7f1f5`): `juelmRestMod.F90` writes and reads it with PIO, each rank its cells (`juelm_pack`/`juelm_unpack`), the same file as Julia's `save_restart`. 1 day + restart + 1 day bit for bit with 2 days for mixed, ft7, topgla4; the restart written on 3 ranks and read on 7 too (`run_cells7.sh` now runs `<name>_rst7`). **Left**: finidat start (an ELM restart as initial state, kELM `kelmFinidatMod`; ELM restarts of every reference site at 0001-01-06 in `coupler_reference/*`, and ELM startups from restarts in `windows/*`) |
-| J9d | History output through PIO (cell-mean tapes as kELM v1.0), three-way year comparison | ⬜ | Was J9b (added 2026-12-30) |
+| J9d | History output through PIO (cell-mean tapes as kELM v1.0), three-way year comparison | ✅ | JuELM `6f458f6`, `Pkg.test` 2921/2921. Library: `main/history.jl` builds the h0 tape (57 fields of ELM's h0, kELM History.cpp rules: landunit-weighted cell means, urban scales, NaN where no landunit has a value; `hist_fincl1`, `hist_empty_htapes`), sums inside the restart (`h0_sum`, `h0_count`); `juelm_pack("h0")` returns the interval means. `juelmHistMod.F90` writes h0 (`hist_nhtfrq`, `hist_mfilt`, ELM's file names, time/time_bounds, lon/lat/area/landfrac/landmask, fill 1e36) and h1 (patch values, was Julia's `add_history`) with PIO. h0 and h1 bit for bit on 1, 3, 7 ranks and across restarts (mixed, `JUELM_NML='hist_nhtfrq = -5, hist_mfilt = 4'`); Fortran h1 = Julia h1. Offline h0 against ELM's hourly h0, 48 h (`tools/compare_h0.jl`, `test_history.jl`): nhcell_mixed, brazil_urban100, brazil_lake100, 1x1_brazil, pamir_gla100 within 1e-10. Year (`scripts/run_year.sh`, `tools/compare_year.jl 365`): 1x1_brazil, brazil_lake100, brazil_urban100, pamir_gla100 every field within 2e-7 of ELMs (as ELMd-ELMs); wrussia_f19, pamir_lake20, pamir_gla20, nhcell_mixed: frozen-soil fields differ up to 5e-2, the same as ELMd-ELMs and kELM-ELMd. The year found a bug: `water_at_table` took the temperature of the wrong bedrock layer (QCHARGE of the wrong sign at pamir from hour 2080); fixed, QCHARGE now as ELMd-ELMs |
 | J10 | Laptop performance | ⬜ | |
 | J11 | Perlmutter CPU | ⬜ | |
 | J12 | Perlmutter GPU | ⬜ | |
@@ -89,11 +89,10 @@ None.
   two-level namespaces); check for clashes with Cray's netCDF/HDF5/MPICH on Perlmutter (J11),
   else point NetCDF_jll at the system library through Preferences.
 - The case name of `brazil_juelm.sh` uses the clone's HEAD hash.
-- J9d (after J9b, J9c): history parity with kELM v1.0: a cell-mean tape (ELM's p2c/c2l/l2g with the urban
-  scales, as `export.jl` already does for l2x) of the fields in `jELM-scratch/scripts/run_year.sh`,
-  hourly (`nhtfrq=-1`) and monthly, so `jELM-scratch/scripts/compare_three.py`'s method applies;
-  then the three-way year at the eight cells. kELM's rules: `kelm/src/main/History.cpp`
-  (SetUrbanRule/SetLakeRule/SetGlacierRule). J4 leftovers: finidat start, one month at Brazil.
+- J9c finidat (next): Fortran reads the ELM restart with PIO restricted to the rank's cells (as
+  kELM `kelmFinidatMod.F90`: map by grid1d lat/lon and land1d/cols1d/pfts1d types) and hands the
+  arrays over; Julia builds State/Light/Phenology. Check: ELM restarts at 0001-01-06 in
+  `coupler_reference/*`. J4 leftover: one month at Brazil.
 - Coupler histories on lat-lon grids hold every grid cell (masked ones missing): the coupled test
   harness picks the land cell (`land_cell`).
 - A cell's landunits must add up to 100% of natural vegetation + urban + lake + glacier

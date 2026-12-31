@@ -4,7 +4,8 @@ module juelmMod
   ! !DESCRIPTION:
   ! The parts of JuELM that belong to E3SM: namelist, domain, decomposition, the
   ! input files (juelmInputMod: read with PIO, each rank its own cells, as kELM's
-  ! wrappers do), and restart (juelmRestMod) and history across ranks. The land model itself is Julia (the JuELM
+  ! wrappers do), restart (juelmRestMod) and history (juelmHistMod), all with PIO across
+  ! ranks: the library never opens a file in E3SM. The land model itself is Julia (the JuELM
   ! package in external_models/JuELM), reached through its Fortran bindings
   ! juelm_mod (external_models/JuELM/include/juelm_mod.F90).
   !
@@ -19,6 +20,7 @@ module juelmMod
   use juelmInputMod, only : juelm_read_inputs
   use juelmDecompMod, only : decomp_init
   use juelmRestMod , only : juelm_rest_write, juelm_rest_read
+  use juelmHistMod , only : juelm_hist_init, juelm_hist_step, juelm_hist_final
   use pio
   use mpi
 
@@ -45,8 +47,10 @@ module juelmMod
   integer, allocatable :: counts(:), starts(:)
   integer, allocatable :: positions(:) ! of this rank's cells among all land cells, by grid index
   integer :: npatch, nrestart, nhistory  ! patches by cell, and values by cell
-  integer :: hist_nsteps = 48
+  integer :: hist_nsteps = 48          ! h1 tape (juelmHistMod)
   logical :: hist_monthly = .false.
+  integer :: hist_nhtfrq = 0, hist_mfilt = 1   ! h0 tape
+  integer :: start_ymd_run = 0, dtime_run = 0
   character(len=CL) :: case_name
 
 contains
@@ -68,10 +72,13 @@ contains
     logical            :: use_top_solar_rad, use_finetop_rad
     character(len=CXX) :: options
     character(len=64)  :: numbers(5)
-    integer :: unit, ierr, mine, kinds, all_kinds
+    character(len=64)  :: hist_fincl1(200)
+    character(len=CXX) :: fields
+    logical            :: hist_empty_htapes
+    integer :: unit, ierr, mine, kinds, all_kinds, k
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
-         use_finetop_rad
+         use_finetop_rad, hist_fincl1, hist_empty_htapes, hist_nhtfrq, hist_mfilt
 
     case_name = case
     finidat = ' '
@@ -79,6 +86,10 @@ contains
     juelm_depot = ' '
     use_top_solar_rad = .false.
     use_finetop_rad = .false.
+    hist_fincl1 = ' '
+    hist_empty_htapes = .false.
+    start_ymd_run = start_ymd
+    dtime_run = dtime
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
@@ -104,6 +115,10 @@ contains
        call shr_sys_flush(iulog)
     end if
 
+    fields = ' '
+    do k = 1, size(hist_fincl1)
+       if (hist_fincl1(k) /= ' ') fields = trim(fields)//','//trim(adjustl(hist_fincl1(k)))
+    end do
     write(numbers(1),'(es24.16)') co2_ppmv
     write(numbers(2),'(i0)') dtime
     write(numbers(3),'(i0)') ni
@@ -122,7 +137,9 @@ contains
          'start_ymd='//trim(numbers(4))//new_line('a')// &
          'finidat='//trim(finidat)//new_line('a')// &
          'use_top_solar_rad='//merge('1', '0', use_top_solar_rad)//new_line('a')// &
-         'use_finetop_rad='//merge('1', '0', use_finetop_rad)//new_line('a')
+         'use_finetop_rad='//merge('1', '0', use_finetop_rad)//new_line('a')// &
+         'hist_fincl1='//trim(fields)//new_line('a')// &
+         'hist_empty_htapes='//merge('1', '0', hist_empty_htapes)//new_line('a')
 
     call check(juelm_start(trim(juelm_path)//c_null_char, trim(juelm_depot)//c_null_char), &
          'start')
@@ -148,42 +165,21 @@ contains
     real(r8), intent(in)    :: next_sw_calday
     real(r8), intent(in)    :: orbit(4)
 
-    real(r8), allocatable :: all_cells(:,:)
-    logical :: write_history
-
     call check(juelm_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
          next_sw_calday, orbit), 'step')
-
-    if (hist_monthly) then
-       write_history = nstep > 0 .and. mod(ymd, 100) == 1 .and. tod == 0
-    else
-       write_history = .false.
-       if (hist_nsteps > 0) write_history = mod(nstep, hist_nsteps) == 0
-    end if
-    if (write_history) then
-       call gather('history', nhistory, all_cells)
-       if (masterproc) call check(juelm_add_history(all_cells, size(all_cells), nstep, &
-            ymd, tod, day), 'add_history')
-    end if
+    call juelm_hist_step(nstep, ymd, tod)
 
   end subroutine juelm_lnd_run
 
   !-----------------------------------------------------------------------
   subroutine juelm_lnd_open_history(continues)
     !
-    ! Also needed for restarts: the first rank learns the grid of all ranks.
+    ! The history tapes (juelmHistMod); a continued run opens new files.
     !
     logical, intent(in) :: continues
-    real(r8), allocatable :: patches(:,:)
-    integer , allocatable :: all_cells(:)
-    integer :: ierr
 
-    call gather('patches', 2*npatch, patches)
-    allocate(all_cells(merge(ncell_all, 0, masterproc)))
-    call mpi_gatherv(cells, ncell, MPI_INTEGER, all_cells, counts, starts, MPI_INTEGER, 0, &
-         mpicom_lnd, ierr)
-    if (masterproc) call check(juelm_open_history(patches, size(patches), all_cells, &
-         lat_g(all_cells), lon_g(all_cells), ncell_all, merge(1, 0, continues)), 'open_history')
+    call juelm_hist_init(case_name, dtime_run, start_ymd_run, hist_nhtfrq, hist_mfilt, hist_nsteps, &
+         hist_monthly, ni, nj, lon_g, lat_g, area_g, frac_g, mask_g, cells, npatch)
 
   end subroutine juelm_lnd_open_history
 
@@ -226,6 +222,7 @@ contains
 
   !-----------------------------------------------------------------------
   subroutine juelm_lnd_final()
+    call juelm_hist_final()
     call check(juelm_finish(), 'finish')
   end subroutine juelm_lnd_final
 
@@ -236,24 +233,6 @@ contains
     if (status /= 0) call shr_sys_abort('JuELM: Julia failed in '//what// &
          '; its backtrace is in the e3sm log')
   end subroutine check
-
-  !-----------------------------------------------------------------------
-  subroutine gather(kind, nvalue, all_cells)
-    !
-    ! Data of all ranks' cells on the first rank; empty on the others.
-    !
-    character(len=*)     , intent(in)  :: kind
-    integer              , intent(in)  :: nvalue
-    real(r8), allocatable, intent(out) :: all_cells(:,:)
-    real(r8) :: mine(nvalue, ncell)
-    integer  :: ierr
-
-    call check(juelm_pack(kind//c_null_char, mine, size(mine)), 'pack')
-    allocate(all_cells(nvalue, merge(ncell_all, 0, masterproc)))
-    call mpi_gatherv(mine, size(mine), MPI_REAL8, all_cells, nvalue*counts, nvalue*starts, &
-         MPI_REAL8, 0, mpicom_lnd, ierr)
-
-  end subroutine gather
 
   !-----------------------------------------------------------------------
   subroutine decompose()

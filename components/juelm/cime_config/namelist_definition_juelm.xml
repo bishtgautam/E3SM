@@ -63,7 +63,8 @@
     <type>integer</type>
     <category>juelm</category>
     <group>juelm_inparm</group>
-    <desc>Steps between history records if hist_monthly is .false.; 0 for none.</desc>
+    <desc>Steps between records of the h1 tape (each land cell's subgrid values after a step) if
+    hist_monthly is .false.; 0 for none.</desc>
     <values><value>48</value></values>
   </entry>
 
@@ -71,8 +72,42 @@
     <type>logical</type>
     <category>juelm</category>
     <group>juelm_inparm</group>
-    <desc>One history record at the start of each month in place of one every hist_nsteps.</desc>
+    <desc>One h1 record at the start of each month in place of one every hist_nsteps.</desc>
     <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="hist_fincl1">
+    <type>char*64(200)</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Fields of the h0 tape (cell means, as ELM's tape 1) besides the default ones, which are all
+    JuELM computes unless hist_empty_htapes is .true.</desc>
+    <values><value>''</value></values>
+  </entry>
+
+  <entry id="hist_empty_htapes">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>The h0 tape has only the fields of hist_fincl1 (none: no h0 tape).</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="hist_nhtfrq">
+    <type>integer</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Interval of the h0 means, as ELM's: 0 a month, a negative number that many hours, a positive
+    number that many steps.</desc>
+    <values><value>0</value></values>
+  </entry>
+
+  <entry id="hist_mfilt">
+    <type>integer</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Records of the h0 tape per file.</desc>
+    <values><value>1</value></values>
   </entry>
 
   <entry id="use_top_solar_rad">

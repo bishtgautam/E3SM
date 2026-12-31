@@ -11,6 +11,7 @@
 # Environment: JUELM_PATH=<JuELM checkout> runs another copy of the library (juelm_path);
 # TAG=<suffix> writes coupled/<CELLS>_<TAG>_{np1,...}; RANKS="1 3" picks the rank counts;
 # JUELM_CHECK_INPUTS=1 has JuELM check the arrays the Fortran reader hands it against the files.
+# JUELM_NML='hist_nhtfrq = -5, hist_mfilt = 100' adds namelist settings to juelm_inparm.
 #
 # The executable does not depend on the grid, so the 7-cell case is only set up (for its
 # namelists), not built.
@@ -73,6 +74,9 @@ fresh() {  # fresh <dir> <ranks>: a copy of the case's namelists with that many 
     grep -q "$OPT" "$1/lnd_in" && grep -q "$DOMAIN" "$1/datm_in" || { echo "grid not replaced in $1"; exit 1; }
   fi
   [ -n "$JUELM_PATH" ] && sed -i '' -E "s|^( *juelm_path *= *).*|\1'$JUELM_PATH'|" "$1/lnd_in"
+  if [ -n "$JUELM_NML" ]; then
+    sed -i '' "s|^&juelm_inparm|\&juelm_inparm\n $JUELM_NML|" "$1/lnd_in"
+  fi
   sed -i '' -E "s/^( *[a-z]+_ntasks *= *).*/\1$2/" "$1/drv_in"
   sed -i '' -E "s|^( *diro *= *).*|\1'.'|" "$1"/*_modelio.nml
 }
