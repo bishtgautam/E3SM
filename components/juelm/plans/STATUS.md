@@ -3,11 +3,11 @@
 > kept under ~200 lines. Plan: `active/2026_12_29_juelm_development_plan.md`.
 > Durable facts: `../CLAUDE.md` and `../external_models/JuELM/CLAUDE.md`.
 
-## Current stage: **J9 done (dust, TOP, fineTOP, PIO input, restart, finidat, history); next J10 (Perlmutter CPU)**
+## Current stage: **J9 done; J10 dropped (owner, 2026-12-31): the owner tests on Perlmutter**
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
-jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed only to the `laptop` remote (not GitHub
-without the owner's approval); JuELM `main` on `bishtgautam/JuELM` (private), pushed, at
+jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed to `laptop` and to
+the owner's fork `bishtgautam` on GitHub (2026-12-31); JuELM `main` on `bishtgautam/JuELM` (private), pushed, at
 `2ea5499` (the submodule's commit).
 
 ## Decisions
@@ -52,8 +52,8 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J9b | Parallel input through PIO (fsurdat, params, SNICAR), library takes arrays (D7 revised) | ✅ | JuELM `4a7f1f5`, `Pkg.test` 2575/2575. `juelmInputMod.F90` reads each input with PIO (fsurdat: each rank its own cells, kELM's decomposition; the small files whole) and hands the arrays over (`juelm_put_input`, C API 2); `juelmDecompMod.F90` holds the decompositions. The library opens no input file in E3SM. Kinds of land are or-ed over ranks before `build`. Check: `JUELM_CHECK_INPUTS=1` has JuELM compare the host's arrays with the files (equal on every rank). mixed (1, 3, 7 ranks), ft7 and topgla4 (1, 3 ranks): bit for bit with the runs in which Julia read the files (72 fields × 96 steps) |
 | J9c | Restart and finidat through PIO | ✅ | **Restart** (JuELM `4a7f1f5`): `juelmRestMod.F90` writes and reads it with PIO, each rank its cells (`juelm_pack`/`juelm_unpack`). 1 day + restart + 1 day bit for bit with 2 days for mixed, ft7, topgla4; written on 3 ranks and read on 7 (`run_cells7.sh` `<name>_rst7`). **finidat** (JuELM `2ea5499`, `Pkg.test` 2991/2991): `juelmInputMod.F90` `juelm_read_finidat` reads an ELM restart (every rank whole variables, keeps its cells' landunits, columns and patches, as kELM `kelmFinidatMod`) and hands it over; `main/finidat.jl` sets natural, urban, lake and glacier state (ELM's col_ws_restart bounds) and keeps the file's leaves, light and albedos until ELM's first albedo step (step 2), as ELM does. Check against ELM's own startups from the same file (`juELM-scratch/finidat_ref`, `scripts/run_finidat.sh`, `tools/compare_cpl.jl`), coupler fields: 1x1_brazil, brazil_urban100 2 days within 2e-13 (also `test_finidat.jl`); nhcell_mixed 2 days within 3e-9; pamir_gla20 within 8e-7 (frozen soil, J3f); jELM's seven mixed cells from ELM's restart of 0001-01-02, 1 day, within 1.4e-6 (Fall_sen; the rest within 1e-12), and 1, 3, 7 ranks identical. Flrl_rofgwl differs only at 1e-16 absolute. Not yet: finidat with TOP or fineTOP (refused) |
 | J9d | History output through PIO (cell-mean tapes as kELM v1.0), three-way year comparison | ✅ | JuELM `6f458f6`, `Pkg.test` 2921/2921. Library: `main/history.jl` builds the h0 tape (57 fields of ELM's h0, kELM History.cpp rules: landunit-weighted cell means, urban scales, NaN where no landunit has a value; `hist_fincl1`, `hist_empty_htapes`), sums inside the restart (`h0_sum`, `h0_count`); `juelm_pack("h0")` returns the interval means. `juelmHistMod.F90` writes h0 (`hist_nhtfrq`, `hist_mfilt`, ELM's file names, time/time_bounds, lon/lat/area/landfrac/landmask, fill 1e36) and h1 (patch values, was Julia's `add_history`) with PIO. h0 and h1 bit for bit on 1, 3, 7 ranks and across restarts (mixed, `JUELM_NML='hist_nhtfrq = -5, hist_mfilt = 4'`); Fortran h1 = Julia h1. Offline h0 against ELM's hourly h0, 48 h (`tools/compare_h0.jl`, `test_history.jl`): nhcell_mixed, brazil_urban100, brazil_lake100, 1x1_brazil, pamir_gla100 within 1e-10. Year (`scripts/run_year.sh`, `tools/compare_year.jl 365`): 1x1_brazil, brazil_lake100, brazil_urban100, pamir_gla100 every field within 2e-7 of ELMs (as ELMd-ELMs); wrussia_f19, pamir_lake20, pamir_gla20, nhcell_mixed: frozen-soil fields differ up to 5e-2, the same as ELMd-ELMs and kELM-ELMd. The year found a bug: `water_at_table` took the temperature of the wrong bedrock layer (QCHARGE of the wrong sign at pamir from hour 2080); fixed, QCHARGE now as ELMd-ELMs |
-| J10 | Laptop performance | ⬜ | |
-| J11 | Perlmutter CPU | ⬜ | |
+| J10 | Laptop performance | ➖ | Dropped (owner, 2026-12-31) |
+| J11 | Perlmutter CPU | ⬜ | The owner tests on Perlmutter |
 | J12 | Perlmutter GPU | ⬜ | |
 
 ## Physics ledger (filled from J3 on)
