@@ -1104,7 +1104,7 @@ contains
     ! !USES:
       !$acc routine seq
     use elm_varpar       , only : nlevsno, nlevgrnd,nlevurb
-    use elm_varctl       , only : iulog
+    use elm_varctl       , only : iulog, use_soil_freezing_fix
     use elm_varcon       , only : tfrz, hfus, grav
     use column_varcon    , only : icol_roof, icol_sunwall, icol_shadewall, icol_road_perv
     use landunit_varcon  , only : istsoil, istcrop, istice_mec,istice
@@ -1133,6 +1133,7 @@ contains
     real(r8) :: propor                             !proportionality constant (-)
     real(r8) :: tinc(bounds%begc:bounds%endc,-nlevsno+1:nlevgrnd)  !t(n+1)-t(n) (K)
     real(r8) :: smp                                !frozen water potential (mm)
+    real(r8) :: gain                               !warming of a layer per unit of heat [K/(W/m2)]
     
     !-----------------------------------------------------------------------
     call t_startf('PhaseChangebeta')
@@ -1370,6 +1371,19 @@ contains
                         if (j <= 0) then
                            h2osoi_ice(c,j) = min(wmass0(c,j), wice0(c,j)-xm(c,j))  ! snow
                         else
+                           if (use_soil_freezing_fix .and. supercool(c,j) > 0._r8) then
+                              ! The water left unfrozen at the temperature the layer reaches,
+                              ! not at the colder one it had before the freezing warmed it.
+                              if (j == snl(c)+1) then
+                                 gain = fact(c,j)/(1._r8-(1.0_r8 - frac_h2osfc(c))*fact(c,j)*dhsdT(c))
+                              else if (j == 1) then
+                                 gain = fact(c,j)/(1._r8-(1.0_r8 - frac_sno_eff(c) - frac_h2osfc(c))*fact(c,j)*dhsdT(c))
+                              else
+                                 gain = fact(c,j)
+                              end if
+                              supercool(c,j) = unfrozen_water(tfrz - tinc(c,j), wliq0(c,j), gain*hfus/dtime, &
+                                   watsat(c,j)*dz(c,j)*1000._r8, sucsat(c,j), bsw(c,j))
+                           end if
                            if (wmass0(c,j) < supercool(c,j)) then
                               h2osoi_ice(c,j) = 0._r8
                            else
@@ -1487,6 +1501,53 @@ contains
     end associate
 
   end subroutine Phasechange_beta
+
+  !-----------------------------------------------------------------------
+  pure function unfrozen_water(t0, wliq, warming, wsat, sucsat, bsw) result(wleft)
+    !
+    ! !DESCRIPTION:
+    ! Liquid water left in a soil layer that freezes [kg/m2]: the freezing point curve at the
+    ! temperature t at which freezing stops, t = t0 + warming*(wliq - wleft(t)). The curve
+    ! taken at t0 freezes too much, because the heat of fusion warms the layer; that error
+    ! changes sign from one freezing step to the next and grows, so roundoff does too.
+    ! The left side less the right side increases with t: the root in (t0, tfrz) is unique.
+    !
+    !$acc routine seq
+    ! !USES:
+    use elm_varcon, only : tfrz, hfus, grav
+    ! !ARGUMENTS:
+    real(r8), intent(in) :: t0       ! temperature before freezing, below tfrz [K]
+    real(r8), intent(in) :: wliq     ! liquid water before freezing, above the curve at t0 [kg/m2]
+    real(r8), intent(in) :: warming  ! by the freezing of 1 kg/m2 [K m2/kg]
+    real(r8), intent(in) :: wsat     ! liquid water at saturation [kg/m2]
+    real(r8), intent(in) :: sucsat   ! minimum soil suction [mm]
+    real(r8), intent(in) :: bsw      ! Clapp and Hornberger b
+    real(r8) :: wleft
+    !
+    ! !LOCAL VARIABLES:
+    real(r8) :: lo, hi, t, f, w, dw
+    integer  :: iter
+    !-----------------------------------------------------------------------
+    lo = t0
+    hi = tfrz
+    t = t0
+    wleft = wliq
+    do iter = 1, 100
+       w = wsat*((hfus*(tfrz-t)/(grav*t)*1000._r8)/sucsat)**(-1._r8/bsw)
+       wleft = min(w, wliq)
+       f = t - t0 - warming*(wliq - wleft)
+       if (abs(f) < 1.e-12_r8 .or. hi - lo < 1.e-12_r8) exit
+       if (f > 0._r8) then
+          hi = t
+       else
+          lo = t
+       end if
+       dw = 0._r8
+       if (w < wliq) dw = w/bsw*tfrz/(t*(tfrz-t))
+       t = t - f/(1._r8 + warming*dw)
+       if (.not. (t > lo .and. t < hi)) t = 0.5_r8*(lo + hi)
+    end do
+  end function unfrozen_water
 
   !-----------------------------------------------------------------------
   subroutine ComputeGroundHeatFluxAndDeriv(bounds, num_nolakec, filter_nolakec, &

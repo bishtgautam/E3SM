@@ -105,6 +105,7 @@ module controlMod
                         use_vichydro, use_century_decomp, use_cn, use_crop, &
                         use_snicar_frc, use_snicar_ad, use_firn_percolation_and_compaction, &
                         use_extrasnowlayers, use_T_rho_dependent_snowthk, &
+                        use_soil_freezing_fix, use_lake_snow_sublimation_fix, &
                         use_vancouver, use_mexicocity, use_noio, use_finetop_rad
   !
   ! !PUBLIC TYPES:
@@ -354,6 +355,8 @@ contains
          use_vichydro, use_century_decomp, use_cn, use_crop, use_snicar_frc, &
          use_snicar_ad, use_firn_percolation_and_compaction, use_extrasnowlayers,&
          use_T_rho_dependent_snowthk, use_vancouver, use_mexicocity, use_noio
+
+    namelist /elm_inparm/ use_soil_freezing_fix, use_lake_snow_sublimation_fix
 
     ! cpl_bypass variables
     namelist /elm_inparm/ metdata_type, metdata_bypass, metdata_biases, &
@@ -765,6 +768,8 @@ contains
     call mpi_bcast (use_extrasnowlayers, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_firn_percolation_and_compaction, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_T_rho_dependent_snowthk, 1, MPI_LOGICAL, 0, mpicom, ier)
+    call mpi_bcast (use_soil_freezing_fix, 1, MPI_LOGICAL, 0, mpicom, ier)
+    call mpi_bcast (use_lake_snow_sublimation_fix, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_vichydro, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_century_decomp, 1, MPI_LOGICAL, 0, mpicom, ier)
     call mpi_bcast (use_cn, 1, MPI_LOGICAL, 0, mpicom, ier)
@@ -1094,6 +1099,8 @@ contains
     write(iulog,*) '    use_extrasnowlayers = ', use_extrasnowlayers
     write(iulog,*) '    use_firn_percolation_and_compaction = ', use_firn_percolation_and_compaction
     write(iulog,*) '    use_T_rho_dependent_snowthk = ', use_T_rho_dependent_snowthk
+    write(iulog,*) '    use_soil_freezing_fix = ', use_soil_freezing_fix
+    write(iulog,*) '    use_lake_snow_sublimation_fix = ', use_lake_snow_sublimation_fix
     write(iulog,*) '    use_vichydro = ', use_vichydro
     write(iulog,*) '    use_century_decomp = ', use_century_decomp
     write(iulog,*) '    use_cn = ', use_cn

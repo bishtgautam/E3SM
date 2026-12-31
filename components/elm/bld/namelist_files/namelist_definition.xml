@@ -873,6 +873,21 @@ This option also controls snow-capping and related snow-water flux handling path
 Toggle to use new snow thermal conductivity that relies on snow temperature and density. 
 </entry>
 
+<entry id="use_soil_freezing_fix" type="logical" category="physics"
+       group="elm_inparm" valid_values="" value=".false.">
+Toggle to limit the freezing of a soil layer by the unfrozen (supercooled) water at the
+temperature the layer reaches. By default the limit is taken at the temperature before the
+heat of fusion warms the layer. That freezes too much, soil temperature then zigzags from
+step to step, and roundoff grows at each freezing step. Changes answers.
+</entry>
+
+<entry id="use_lake_snow_sublimation_fix" type="logical" category="physics"
+       group="elm_inparm" valid_values="" value=".false.">
+Toggle to leave no snow on a lake when snow without layers sublimates completely. By default
+a roundoff residue can remain, and its density then sets the depth of later frost.
+Changes answers.
+</entry>
+
 <entry id="use_noio" type="logical" category="default_settings"
        group="elm_inparm" valid_values="" value=".false." >
 Toggle to turn all history output completely OFF (possibly used for testing)
