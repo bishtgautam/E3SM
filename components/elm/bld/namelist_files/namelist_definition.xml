@@ -888,6 +888,13 @@ a roundoff residue can remain, and its density then sets the depth of later fros
 Changes answers.
 </entry>
 
+<entry id="use_frost_dew_roundoff_fix" type="logical" category="physics"
+       group="elm_inparm" valid_values="" value=".false.">
+Toggle to count condensation on snow as frost only if the ground is more than 1.e-9 K below
+freezing. By default, when snow, soil and surface water are all at the freezing point, the
+roundoff of their mean temperature decides between frost and dew. Changes answers.
+</entry>
+
 <entry id="use_noio" type="logical" category="default_settings"
        group="elm_inparm" valid_values="" value=".false." >
 Toggle to turn all history output completely OFF (possibly used for testing)
