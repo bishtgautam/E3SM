@@ -7,8 +7,9 @@
 
 Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed to `laptop` and to
-the owner's fork `bishtgautam` on GitHub (2026-12-31); JuELM `main` on `bishtgautam/JuELM` (private), pushed, at
-`2ea5499` (the submodule's commit).
+the owner's fork `bishtgautam` on GitHub (2026-12-31); JuELM `main` on `bishtgautam/JuELM` (private) at
+`2ea5499`; the submodule is at `a846cf2` of JuELM branch `elm-fixes`: GPU stage 1 (steps with fixed-size arrays, answers
+bit for bit), the urban start light bug, and the options below.
 
 ## Decisions
 
@@ -54,6 +55,7 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J9d | History output through PIO (cell-mean tapes as kELM v1.0), three-way year comparison | ✅ | JuELM `6f458f6`, `Pkg.test` 2921/2921. Library: `main/history.jl` builds the h0 tape (57 fields of ELM's h0, kELM History.cpp rules: landunit-weighted cell means, urban scales, NaN where no landunit has a value; `hist_fincl1`, `hist_empty_htapes`), sums inside the restart (`h0_sum`, `h0_count`); `juelm_pack("h0")` returns the interval means. `juelmHistMod.F90` writes h0 (`hist_nhtfrq`, `hist_mfilt`, ELM's file names, time/time_bounds, lon/lat/area/landfrac/landmask, fill 1e36) and h1 (patch values, was Julia's `add_history`) with PIO. h0 and h1 bit for bit on 1, 3, 7 ranks and across restarts (mixed, `JUELM_NML='hist_nhtfrq = -5, hist_mfilt = 4'`); Fortran h1 = Julia h1. Offline h0 against ELM's hourly h0, 48 h (`tools/compare_h0.jl`, `test_history.jl`): nhcell_mixed, brazil_urban100, brazil_lake100, 1x1_brazil, pamir_gla100 within 1e-10. Year (`scripts/run_year.sh`, `tools/compare_year.jl 365`): 1x1_brazil, brazil_lake100, brazil_urban100, pamir_gla100 every field within 2e-7 of ELMs (as ELMd-ELMs); wrussia_f19, pamir_lake20, pamir_gla20, nhcell_mixed: frozen-soil fields differ up to 5e-2, the same as ELMd-ELMs and kELM-ELMd. The year found a bug: `water_at_table` took the temperature of the wrong bedrock layer (QCHARGE of the wrong sign at pamir from hour 2080); fixed, QCHARGE now as ELMd-ELMs |
 | J10 | Laptop performance | ➖ | Dropped (owner, 2026-12-31) |
 | J11 | Perlmutter CPU | 🟨 | Scripts in `scripts/perlmutter/`; Julia 1.12.6, Cray MPICH, gnu; no library clashes (NetCDF_jll beside cray-netcdf). JuELM `2ea5499`: `Pkg.test` 260/260 (reference data is on the laptop, those tests skip). 1x1_brazil 5 days completes. f09 stock (20944 cells) 5 days: 64 and 128 ranks bit for bit (h0, h1, restart, coupler history); day 3 + restart + 2 days bit for bit in coupler history on 64 ranks. One month at f09 against ELM's h0 (`compare_f09.py`), kELM's difference beside it: natural, urban, lake, mixed closer to ELM than kELM in nearly all fields (natural: largest relative rms 1.2e-2, QH2OSFC); glacier within 4e-8, single precision of the files. Run time, mixed, 1 node, 31 days: 386 s, of which the land step is 154-180 s per rank and most of the rest is ranks waiting for the slowest at every step (garbage collection suspected). **Left**: 1-year f09 runs, urban 1k on 8 nodes |
+| J11b | Differences from ELM explained | ✅ | ELM's soil freezing step amplifies roundoff: ELM differs from itself after a 1e-13 change of its inputs as much as from JuELM. Options in both models, off by default (owner, 2026-12-31): `use_soil_freezing_fix`, `use_lake_snow_sublimation_fix`, `use_frost_dew_roundoff_fix`; ELM side on `bishtgautam/lnd/soil-freezing-and-lake-snow-options` (from E3SM master) and, for JuELM's base, on `claude/project-thread-i5gzqq`. All on: 44 of 52 f09 cells within 1e-7 at every step of January |
 | J12 | Perlmutter GPU | ⬜ | Stages (owner, 2026-12-31): 1 no allocations in a step, CPU answers unchanged; 2 vegetated column on one GPU, timed, then the owner decides; 3 urban, lake, glacier, several GPUs |
 
 ## Physics ledger (filled from J3 on)

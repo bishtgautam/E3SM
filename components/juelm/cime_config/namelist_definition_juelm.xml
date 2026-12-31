@@ -128,6 +128,33 @@
     <values><value>.false.</value></values>
   </entry>
 
+  <entry id="use_soil_freezing_fix">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Limit the freezing of a soil layer by the unfrozen water at the temperature the layer reaches, not
+    at the one before the heat of fusion warms it. The ELM option of the same name.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="use_lake_snow_sublimation_fix">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Leave no snow on a lake when snow without layers sublimates completely. The ELM option of the
+    same name.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
+  <entry id="use_frost_dew_roundoff_fix">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Count condensation on snow as frost only if the ground is more than 1e-9 K below freezing, so that
+    roundoff does not decide at the freezing point. The ELM option of the same name.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="finidat">
     <type>char</type>
     <category>juelm</category>

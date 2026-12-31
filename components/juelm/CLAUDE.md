@@ -54,6 +54,8 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
   runs of a year exist.
 - `cut_cells.py`, `run_cells.sh`, `compare_cells.py`: cut a few cells out of f09, run ELM and JuELM (and
   copies with roundoff added to the inputs) with a record of every step, and find where they part.
+- ELM with the three `use_*_fix` options at JuELM's base version: branch `claude/project-thread-i5gzqq`. Set
+  them in both models or in neither (`ELM_NML`, `JUELM_NML` of `run_cells.sh`).
 - `compare_spread.py`: differences from ELM next to what ELM differs from itself after a 1e-13 change.
 - `compare_f09.py <ELM run> <JuELM run> [<kELM run>]`: monthly h0, differences from ELM side by side.
 - Cases go to `$PSCRATCH/juelm/cases` (purged). Accounts: m5451 (pm-cpu), gen0010_g (pm-gpu).

@@ -70,6 +70,7 @@ contains
     character(len=CL)  :: finidat, juelm_path, juelm_depot
     real(r8)           :: co2_ppmv
     logical            :: use_top_solar_rad, use_finetop_rad
+    logical            :: use_soil_freezing_fix, use_lake_snow_sublimation_fix, use_frost_dew_roundoff_fix
     character(len=CXX) :: options
     character(len=64)  :: numbers(5)
     character(len=64)  :: hist_fincl1(200)
@@ -78,7 +79,8 @@ contains
     integer :: unit, ierr, mine, kinds, all_kinds, k
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
-         use_finetop_rad, hist_fincl1, hist_empty_htapes, hist_nhtfrq, hist_mfilt
+         use_finetop_rad, use_soil_freezing_fix, use_lake_snow_sublimation_fix, &
+         use_frost_dew_roundoff_fix, hist_fincl1, hist_empty_htapes, hist_nhtfrq, hist_mfilt
 
     case_name = case
     finidat = ' '
@@ -86,6 +88,9 @@ contains
     juelm_depot = ' '
     use_top_solar_rad = .false.
     use_finetop_rad = .false.
+    use_soil_freezing_fix = .false.
+    use_lake_snow_sublimation_fix = .false.
+    use_frost_dew_roundoff_fix = .false.
     hist_fincl1 = ' '
     hist_empty_htapes = .false.
     start_ymd_run = start_ymd
@@ -112,6 +117,9 @@ contains
        if (finidat /= ' ') write(iulog,*) 'JuELM: starts from  = ', trim(finidat)
        if (use_top_solar_rad) write(iulog,*) 'JuELM: TOP          = on (use_top_solar_rad)'
        if (use_finetop_rad)   write(iulog,*) 'JuELM: fineTOP      = on (use_finetop_rad)'
+       if (use_soil_freezing_fix)         write(iulog,*) 'JuELM: use_soil_freezing_fix = on'
+       if (use_lake_snow_sublimation_fix) write(iulog,*) 'JuELM: use_lake_snow_sublimation_fix = on'
+       if (use_frost_dew_roundoff_fix)    write(iulog,*) 'JuELM: use_frost_dew_roundoff_fix = on'
        call shr_sys_flush(iulog)
     end if
 
@@ -138,6 +146,9 @@ contains
          'finidat='//trim(finidat)//new_line('a')// &
          'use_top_solar_rad='//merge('1', '0', use_top_solar_rad)//new_line('a')// &
          'use_finetop_rad='//merge('1', '0', use_finetop_rad)//new_line('a')// &
+         'use_soil_freezing_fix='//merge('1', '0', use_soil_freezing_fix)//new_line('a')// &
+         'use_lake_snow_sublimation_fix='//merge('1', '0', use_lake_snow_sublimation_fix)//new_line('a')// &
+         'use_frost_dew_roundoff_fix='//merge('1', '0', use_frost_dew_roundoff_fix)//new_line('a')// &
          'hist_fincl1='//trim(fields)//new_line('a')// &
          'hist_empty_htapes='//merge('1', '0', hist_empty_htapes)//new_line('a')
 
