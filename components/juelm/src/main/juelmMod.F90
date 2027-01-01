@@ -71,6 +71,7 @@ contains
     real(r8)           :: co2_ppmv
     logical            :: use_top_solar_rad, use_finetop_rad
     logical            :: use_soil_freezing_fix, use_lake_snow_sublimation_fix, use_frost_dew_roundoff_fix, use_modified_infil
+    logical            :: use_all_plant_types
     character(len=CXX) :: options
     character(len=64)  :: numbers(6)
     character(len=64)  :: hist_fincl1(200)
@@ -80,7 +81,7 @@ contains
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
          use_finetop_rad, use_soil_freezing_fix, use_lake_snow_sublimation_fix, &
-         use_frost_dew_roundoff_fix, use_modified_infil, hist_fincl1, hist_empty_htapes, hist_nhtfrq, &
+         use_frost_dew_roundoff_fix, use_modified_infil, use_all_plant_types, hist_fincl1, hist_empty_htapes, hist_nhtfrq, &
          hist_mfilt, use_gpu
 
     case_name = case
@@ -93,6 +94,7 @@ contains
     use_lake_snow_sublimation_fix = .false.
     use_frost_dew_roundoff_fix = .false.
     use_modified_infil = .false.
+    use_all_plant_types = .false.
     hist_fincl1 = ' '
     hist_empty_htapes = .false.
     use_gpu = .false.
@@ -134,6 +136,7 @@ contains
        if (use_lake_snow_sublimation_fix) write(iulog,*) 'JuELM: use_lake_snow_sublimation_fix = on'
        if (use_frost_dew_roundoff_fix)    write(iulog,*) 'JuELM: use_frost_dew_roundoff_fix = on'
        if (use_modified_infil)            write(iulog,*) 'JuELM: use_modified_infil = on'
+       if (use_all_plant_types)           write(iulog,*) 'JuELM: use_all_plant_types = on'
        call shr_sys_flush(iulog)
     end if
 
@@ -165,6 +168,7 @@ contains
          'use_lake_snow_sublimation_fix='//merge('1', '0', use_lake_snow_sublimation_fix)//new_line('a')// &
          'use_frost_dew_roundoff_fix='//merge('1', '0', use_frost_dew_roundoff_fix)//new_line('a')// &
          'use_modified_infil='//merge('1', '0', use_modified_infil)//new_line('a')// &
+         'use_all_plant_types='//merge('1', '0', use_all_plant_types)//new_line('a')// &
          'hist_fincl1='//trim(fields)//new_line('a')// &
          'hist_empty_htapes='//merge('1', '0', hist_empty_htapes)//new_line('a')// &
          'use_gpu='//merge('1', '0', use_gpu)//new_line('a')// &

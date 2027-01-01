@@ -164,6 +164,15 @@
     <values><value>.false.</value></values>
   </entry>
 
+  <entry id="use_all_plant_types">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Keep a patch for every plant type on each soil column, as ELM and kELM do, instead of only the types
+    with a share of it. Changes no answer, only memory and time.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="finidat">
     <type>char</type>
     <category>juelm</category>

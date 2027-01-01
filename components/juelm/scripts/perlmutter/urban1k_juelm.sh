@@ -4,14 +4,15 @@
 # e3sm-jelm/cime/scripts/global_urban1k/v2: same domain, surface dataset, ERA5 2011-2020,
 # 10 days, restarts off, whole nodes, no threads. As ELM and kELM, it accumulates monthly means, which
 # 10 days never write; NOHIST=1 drops them, as in the jELM runs. The ELM and kELM runs set
-# use_modified_infil, which jELM lacks; MODIFIED_INFIL=1 sets it here.
+# use_modified_infil, which jELM lacks; MODIFIED_INFIL=1 sets it here. ALL_TYPES=1 keeps
+# a patch for each of the 17 plant types per cell, as ELM and kELM do, instead of the one present (same answers).
 # Creates a case that runs the e3sm.exe of a brazil_juelm.sh case.
 #
 # Usage: PROJECT_JUELM=<account> BUILD_CASE=<brazil case> urban1k_juelm.sh <pm-cpu|pm-gpu>
 #   Then: cd <case>; ./case.submit
 # Settings from the environment: NODES [8], STOP_N [10 days], QUEUE [debug],
 #   WALLCLOCK [00:30:00], TAG [], CASE_DIR [$PSCRATCH/juelm/cases], FSURDAT [ELM's file on CFS],
-#   NOHIST [], MODIFIED_INFIL []
+#   NOHIST [], MODIFIED_INFIL [], ALL_TYPES []
 # pm-gpu: the land steps on GPUS [4 per node] GPUs, one rank each, the rest on 64 ranks per node; Julia and
 #   packages of env_gpu.sh
 # That surface file has 0% sand and 0% clay in 844 cells; ELM, kELM, jELM and JuELM take 1% of each there.
@@ -26,7 +27,7 @@ STOP_N=${STOP_N:-10}
 case ${MACH} in
   pm-cpu) PER_NODE=128 ;;
   pm-gpu) PER_NODE=64; GPUS=${GPUS:-$((NODES * 4))} ;;
-  *) sed -n '2,17p' "$0"; exit 1 ;;
+  *) sed -n '2,18p' "$0"; exit 1 ;;
 esac
 RANKS=$((NODES * PER_NODE))
 
@@ -72,6 +73,7 @@ fi
   echo "hist_monthly = .false."
   if [ -n "${NOHIST}" ]; then echo "hist_empty_htapes = .true."; fi
   if [ -n "${MODIFIED_INFIL}" ]; then echo "use_modified_infil = .true."; fi
+  if [ -n "${ALL_TYPES}" ]; then echo "use_all_plant_types = .true."; fi
 } >> user_nl_juelm
 ./case.setup
 ./xmlchange EXEROOT="${EXEROOT}",BUILD_COMPLETE=TRUE
