@@ -10,6 +10,10 @@ jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed to `laptop` and to
 the owner's fork `bishtgautam` on GitHub (2026-12-31); JuliaELM `main` on `bishtgautam/JuELM` (private) at
 `2ea5499`; the submodule is at `a8241c2` of JuliaELM branch `elm-fixes`: GPU stage 1 (steps with fixed-size arrays, answers
 bit for bit), the urban start light bug, and the options below.
+Since 2027-01-01 (rename from JuELM) the submodule is at `9cc9267` of branch `juliaelm`, from `6bee59b` of `balance-checks`.
+Checked against the old code on Perlmutter: 1x1_brazil 2 days (coupler fields, h1, restart) and January of the
+f09 stock grid on a CPU node and on 4 GPUs (h0) bit for bit; the new code continues from an old restart file
+bit for bit. GPU package: `$PSCRATCH/juelm/gpu-env-juliaelm` (source `gpu-src-juliaelm`); the old `gpu-env` serves old cases.
 
 ## Decisions
 
