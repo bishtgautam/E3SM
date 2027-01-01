@@ -155,6 +155,15 @@
     <values><value>.false.</value></values>
   </entry>
 
+  <entry id="use_modified_infil">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Modified infiltration of soil columns: standing water lies on the saturated part of the soil first,
+    where none drains. The ELM option of the same name.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="finidat">
     <type>char</type>
     <category>juelm</category>

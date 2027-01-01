@@ -3,15 +3,15 @@
 # e3sm-elmxx/cime/scripts/global_urban1k/v2/urban1k_v2_case.sh and jELM's of
 # e3sm-jelm/cime/scripts/global_urban1k/v2: same domain, surface dataset, ERA5 2011-2020,
 # 10 days, restarts off, whole nodes, no threads. As ELM and kELM, it accumulates monthly means, which
-# 10 days never write; NOHIST=1 drops them, as in the jELM runs. As jELM, JuELM has no
-# use_modified_infil, which the ELM and kELM runs set.
+# 10 days never write; NOHIST=1 drops them, as in the jELM runs. The ELM and kELM runs set
+# use_modified_infil, which jELM lacks; MODIFIED_INFIL=1 sets it here.
 # Creates a case that runs the e3sm.exe of a brazil_juelm.sh case.
 #
 # Usage: PROJECT_JUELM=<account> BUILD_CASE=<brazil case> urban1k_juelm.sh <pm-cpu|pm-gpu>
 #   Then: cd <case>; ./case.submit
 # Settings from the environment: NODES [8], STOP_N [10 days], QUEUE [debug],
 #   WALLCLOCK [00:30:00], TAG [], CASE_DIR [$PSCRATCH/juelm/cases], FSURDAT [ELM's file on CFS],
-#   NOHIST []
+#   NOHIST [], MODIFIED_INFIL []
 # pm-gpu: the land steps on GPUS [4 per node] GPUs, one rank each, the rest on 64 ranks per node; Julia and
 #   packages of env_gpu.sh
 # That surface file has 0% sand and 0% clay in 844 cells; ELM, kELM, jELM and JuELM take 1% of each there.
@@ -71,6 +71,7 @@ fi
   echo "hist_nsteps = 0"
   echo "hist_monthly = .false."
   if [ -n "${NOHIST}" ]; then echo "hist_empty_htapes = .true."; fi
+  if [ -n "${MODIFIED_INFIL}" ]; then echo "use_modified_infil = .true."; fi
 } >> user_nl_juelm
 ./case.setup
 ./xmlchange EXEROOT="${EXEROOT}",BUILD_COMPLETE=TRUE
