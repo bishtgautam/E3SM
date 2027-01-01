@@ -49,10 +49,10 @@ Scripts (versioned in `scripts/`; working copies in `juELM-scratch/scripts/` and
   login node (by `buildlib_cmake`, or `jl -e 'using Pkg; Pkg.instantiate()'`). NERSC's
   `julia` modules are not used.
 - `brazil_juelm.sh pm-cpu`: makes and builds the 1x1_brazil case. Its `e3sm.exe` serves every grid.
-- `f09_juelm.sh pm-cpu`: a global f09 case with that executable. `KIND=natural|urban|lake|glacier|mixed|stock`
+- `f09_juelm.sh <pm-cpu|pm-gpu>`: a global f09 case with that executable. `KIND=natural|urban|lake|glacier|mixed|stock`
   picks kELM's f09 inputs (`e3sm-elmxx/cime/scripts/global_f09/inputs`), for which ELM and kELM
   runs of a year exist.
-- `urban1k_juelm.sh pm-cpu`: the Urban1k domain on 8 nodes, set up as the ELM, kELM and jELM timing runs.
+- `urban1k_juelm.sh <pm-cpu|pm-gpu>`: the Urban1k domain on 8 nodes, set up as the ELM, kELM and jELM timing runs.
 - `cut_cells.py`, `run_cells.sh`, `compare_cells.py`: cut a few cells out of f09, run ELM and JuELM (and
   copies with roundoff added to the inputs) with a record of every step, and find where they part.
 - ELM with the three `use_*_fix` options at JuELM's base version: branch `claude/project-thread-i5gzqq`. Set
