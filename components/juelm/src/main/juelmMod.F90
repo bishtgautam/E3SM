@@ -72,15 +72,15 @@ contains
     logical            :: use_top_solar_rad, use_finetop_rad
     logical            :: use_soil_freezing_fix, use_lake_snow_sublimation_fix, use_frost_dew_roundoff_fix
     character(len=CXX) :: options
-    character(len=64)  :: numbers(5)
+    character(len=64)  :: numbers(6)
     character(len=64)  :: hist_fincl1(200)
     character(len=CXX) :: fields
-    logical            :: hist_empty_htapes
-    integer :: unit, ierr, mine, kinds, all_kinds, k
+    logical            :: hist_empty_htapes, use_gpu
+    integer :: unit, ierr, mine, kinds, all_kinds, k, comm_node, node_rank
     namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
          use_finetop_rad, use_soil_freezing_fix, use_lake_snow_sublimation_fix, &
-         use_frost_dew_roundoff_fix, hist_fincl1, hist_empty_htapes, hist_nhtfrq, hist_mfilt
+         use_frost_dew_roundoff_fix, hist_fincl1, hist_empty_htapes, hist_nhtfrq, hist_mfilt, use_gpu
 
     case_name = case
     finidat = ' '
@@ -93,6 +93,7 @@ contains
     use_frost_dew_roundoff_fix = .false.
     hist_fincl1 = ' '
     hist_empty_htapes = .false.
+    use_gpu = .false.
     start_ymd_run = start_ymd
     dtime_run = dtime
 
@@ -102,6 +103,15 @@ contains
     read(unit, nml=juelm_inparm, iostat=ierr)
     if (ierr /= 0) call shr_sys_abort('JuELM: cannot read juelm_inparm in lnd_in')
     close(unit)
+
+    if (use_gpu) then   ! the h1 tape is only written from the CPU
+       hist_nsteps = 0
+       hist_monthly = .false.
+    end if
+    ! Ranks of a node take its GPUs in turn.
+    call mpi_comm_split_type(mpicom_lnd, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, comm_node, ierr)
+    call mpi_comm_rank(comm_node, node_rank, ierr)
+    call mpi_comm_free(comm_node, ierr)
 
     if (continues) finidat = ' '  ! the state comes from the restart file of this run
 
@@ -115,6 +125,7 @@ contains
        write(iulog,*) 'JuELM: surface data = ', trim(fsurdat)
        write(iulog,*) 'JuELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
        if (finidat /= ' ') write(iulog,*) 'JuELM: starts from  = ', trim(finidat)
+       if (use_gpu) write(iulog,*) 'JuELM: steps on GPUs (use_gpu), no h1 tape'
        if (use_top_solar_rad) write(iulog,*) 'JuELM: TOP          = on (use_top_solar_rad)'
        if (use_finetop_rad)   write(iulog,*) 'JuELM: fineTOP      = on (use_finetop_rad)'
        if (use_soil_freezing_fix)         write(iulog,*) 'JuELM: use_soil_freezing_fix = on'
@@ -132,6 +143,7 @@ contains
     write(numbers(3),'(i0)') ni
     write(numbers(4),'(i0)') start_ymd
     write(numbers(5),'(i0)') nj
+    write(numbers(6),'(i0)') node_rank
     options = 'case_name='//trim(case)//new_line('a')// &
          'fatmlndfrc='//trim(fatmlndfrc)//new_line('a')// &
          'fsurdat='//trim(fsurdat)//new_line('a')// &
@@ -150,7 +162,9 @@ contains
          'use_lake_snow_sublimation_fix='//merge('1', '0', use_lake_snow_sublimation_fix)//new_line('a')// &
          'use_frost_dew_roundoff_fix='//merge('1', '0', use_frost_dew_roundoff_fix)//new_line('a')// &
          'hist_fincl1='//trim(fields)//new_line('a')// &
-         'hist_empty_htapes='//merge('1', '0', hist_empty_htapes)//new_line('a')
+         'hist_empty_htapes='//merge('1', '0', hist_empty_htapes)//new_line('a')// &
+         'use_gpu='//merge('1', '0', use_gpu)//new_line('a')// &
+         'node_rank='//trim(numbers(6))//new_line('a')
 
     call check(juelm_start(trim(juelm_path)//c_null_char, trim(juelm_depot)//c_null_char), &
          'start')

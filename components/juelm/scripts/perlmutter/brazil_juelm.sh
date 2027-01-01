@@ -14,7 +14,7 @@ MACH=$1
 PROJECT_JUELM=${PROJECT_JUELM:?set PROJECT_JUELM to the NERSC account to charge}
 case ${MACH} in
   pm-cpu) COMPILER=gnu ;;
-  pm-gpu) COMPILER=gnugpu ;;
+  pm-gpu) COMPILER=gnu ;;   # only Julia uses the GPUs, through the CUDA libraries of CUDA.jl
   *) sed -n '2,10p' "$0"; exit 1 ;;
 esac
 

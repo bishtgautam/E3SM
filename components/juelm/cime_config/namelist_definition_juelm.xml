@@ -163,6 +163,15 @@
     <values><value></value></values>
   </entry>
 
+  <entry id="use_gpu">
+    <type>logical</type>
+    <category>juelm</category>
+    <group>juelm_inparm</group>
+    <desc>Step the land on the node's GPUs, which its ranks share in turn. juelm_path must be a Julia project
+    with the package JuELMGPU (scripts/perlmutter/env_gpu.sh). No h1 tape, TOP or fineTOP.</desc>
+    <values><value>.false.</value></values>
+  </entry>
+
   <entry id="juelm_path">
     <type>char</type>
     <category>juelm</category>
