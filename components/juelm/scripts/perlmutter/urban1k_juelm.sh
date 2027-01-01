@@ -12,13 +12,12 @@
 # Settings from the environment: NODES [8], STOP_N [10 days], QUEUE [debug],
 #   WALLCLOCK [00:30:00], TAG [], CASE_DIR [$PSCRATCH/juelm/cases], FSURDAT [ELM's file on CFS],
 #   NOHIST []
-# That surface file has 0% sand and 0% clay in 844 cells. ELM's formulas then divide 0 by 0; ELM,
-# kELM and jELM carry on, JuELM stops. Give JuELM a copy corrected with fix_zero_texture.py.
+# That surface file has 0% sand and 0% clay in 844 cells; ELM, kELM, jELM and JuELM take 1% of each there.
 set -e
 umask 077     # JuELM is private
 
 MACH=$1
-[ "${MACH}" = pm-cpu ] || { sed -n '2,16p' "$0"; exit 1; }
+[ "${MACH}" = pm-cpu ] || { sed -n '2,15p' "$0"; exit 1; }
 PROJECT_JUELM=${PROJECT_JUELM:?set PROJECT_JUELM to the NERSC account to charge}
 BUILD_CASE=${BUILD_CASE:?set BUILD_CASE to a built brazil_juelm.sh case}
 NODES=${NODES:-8}
