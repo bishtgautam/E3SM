@@ -53,8 +53,8 @@ def buildlib(bldroot, installpath, case):
 
     with open(os.path.join(confdir, "Filepath"), "w") as fd:
         fd.write("{0}/SourceMods/src.jaxelm\n"
-                 "{1}/components/jelm/src/main\n"
-                 "{1}/components/jelm/src/cpl\n".format(caseroot, srcroot))
+                 "{1}/components/jaxelm/src/main\n"
+                 "{1}/components/jaxelm/src/cpl\n".format(caseroot, srcroot))
     with open(os.path.join(confdir, "CIME_cppdefs"), "w") as fd:
         fd.write("")
     with open(os.path.join(confdir, "jaxelm_python.cmake"), "w") as fd:

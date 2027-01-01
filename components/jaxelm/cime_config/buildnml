@@ -35,7 +35,7 @@ def buildnml(case, caseroot, compname):
 
     infile = os.path.join(confdir, "namelist_infile")
     create_namelist_infile(case, os.path.join(caseroot, "user_nl_jaxelm"), infile)
-    here = os.path.join(case.get_value("SRCROOT"), "components", "jelm", "cime_config")
+    here = os.path.join(case.get_value("SRCROOT"), "components", "jaxelm", "cime_config")
     nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_jaxelm.xml")])
     compset = case.get_value("COMPSET")
     bgc = "_JaxELM%CNPRDCTCBC" in compset

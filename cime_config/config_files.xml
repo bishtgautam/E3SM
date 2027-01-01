@@ -144,7 +144,7 @@
     <default_value>unset</default_value>
     <values>
       <value component="elm"                         >$SRCROOT/components/elm</value>
-      <value component="jaxelm"                      >$SRCROOT/components/jelm</value>
+      <value component="jaxelm"                      >$SRCROOT/components/jaxelm</value>
       <value component="dlnd"                        >$SRCROOT/components/data_comps/dlnd</value>
       <value component="slnd"                        >$SRCROOT/components/stub_comps/slnd</value>
       <value component="xlnd"                        >$SRCROOT/components/xcpl_comps/xlnd</value>
@@ -293,7 +293,7 @@
       <value component="eam"      >$SRCROOT/components/eam/cime_config/config_pes.xml</value>
       <value component="scream"   >$SRCROOT/components/eamxx/cime_config/config_pes.xml</value>
       <value component="elm"      >$SRCROOT/components/elm/cime_config/config_pes.xml</value>
-      <value component="jaxelm"   >$SRCROOT/components/jelm/cime_config/config_pes.xml</value>
+      <value component="jaxelm"   >$SRCROOT/components/jaxelm/cime_config/config_pes.xml</value>
       <value component="cice"     >$SRCROOT/components/cice/cime_config/config_pes.xml</value>
       <value component="mpaso"    >$SRCROOT/components/mpas-ocean/cime_config/config_pes.xml</value>
       <value component="mali"     >$SRCROOT/components/mpas-albany-landice/cime_config/config_pes.xml</value>

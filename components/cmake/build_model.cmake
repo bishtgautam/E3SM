@@ -342,7 +342,7 @@ macro(build_model COMP_CLASS COMP_NAME)
       endif()
       if (COMP_NAME STREQUAL "jaxelm")
         # jaxELM is Python (JAX), run inside this executable by an embedded
-        # interpreter. components/jelm/cime_config/buildlib_cmake asks JaxELM_PYTHON
+        # interpreter. components/jaxelm/cime_config/buildlib_cmake asks JaxELM_PYTHON
         # for its headers and library and writes them to this file.
         include(${MODELCONF_DIR}/jaxelm_python.cmake)
         target_include_directories(${TARGET_NAME} PRIVATE ${JaxELM_PYTHON_INCLUDE_DIR})

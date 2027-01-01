@@ -432,7 +432,7 @@
     <category>jaxelm</category>
     <group>jaxelm_inparm</group>
     <desc>Folder that holds the jaxelm Python package.</desc>
-    <values><value>$SRCROOT/components/jelm/external_models/jelm</value></values>
+    <values><value>$SRCROOT/components/jaxelm/external_models/jelm</value></values>
   </entry>
 
 </entry_id>
