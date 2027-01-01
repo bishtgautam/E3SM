@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compare monthly h0 files of f09 runs with ELM's, field by field.
 
-Every run is held to the reference over the land cells of the first run, so that JuELM's
-differences from ELM can be read beside kELM's. ELM and JuELM write (lat, lon) grids, kELM
+Every run is held to the reference over the land cells of the first run, so that JuliaELM's
+differences from ELM can be read beside kELM's. ELM and JuliaELM write (lat, lon) grids, kELM
 a list of cells (lndgrid) with their coordinates; cells are matched by longitude and latitude.
 
 Per field, over the months compared: the largest area-weighted RMS difference, relative to the
@@ -10,7 +10,7 @@ area-weighted RMS of the reference, and the largest single difference relative t
 value. "miss" counts values that only one of the two runs has.
 
 Usage:
-    compare_f09.py <ELM run dir> <JuELM run dir> [<kELM run dir> ...] [--months N]
+    compare_f09.py <ELM run dir> <JuliaELM run dir> [<kELM run dir> ...] [--months N]
 
 Needs netCDF4: module load python.
 """

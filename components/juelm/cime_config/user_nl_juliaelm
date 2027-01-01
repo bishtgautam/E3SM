@@ -5,5 +5,5 @@
 ! hist_nsteps  = steps between history records (48: daily at a 30 min step); 0 writes none
 ! hist_monthly = .true. for one record at the start of each month instead
 ! fsurdat      = surface data (needed for grids other than 1x1_brazil, f09, f19)
-! juelm_path   = folder of another JuELM checkout to run, without rebuilding
+! juliaelm_path   = folder of another JuliaELM checkout to run, without rebuilding
 !----------------------------------------------------------------------------------

@@ -6,48 +6,48 @@
 
   <entry id="COMP_LND">
     <type>char</type>
-    <valid_values>juelm</valid_values>
-    <default_value>juelm</default_value>
+    <valid_values>juliaelm</valid_values>
+    <default_value>juliaelm</default_value>
     <group>case_comp</group>
     <file>env_case.xml</file>
     <desc>Name of land component</desc>
   </entry>
 
-  <entry id="JUELM_JULIA">
+  <entry id="JULIAELM_JULIA">
     <type>char</type>
     <default_value>julia</default_value>
-    <group>build_component_juelm</group>
+    <group>build_component_juliaelm</group>
     <file>env_build.xml</file>
     <desc>The julia binary (Julia 1.12). e3sm.exe links its libjulia, and the build
-      installs and precompiles JuELM's packages with it. Use the real binary, not the
+      installs and precompiles JuliaELM's packages with it. Use the real binary, not the
       juliaup launcher, so that the path does not change with juliaup's default.</desc>
   </entry>
 
-  <entry id="JUELM_DEPOT">
+  <entry id="JULIAELM_DEPOT">
     <type>char</type>
     <default_value></default_value>
-    <group>build_component_juelm</group>
+    <group>build_component_juliaelm</group>
     <file>env_build.xml</file>
-    <desc>JULIA_DEPOT_PATH for building and running JuELM; blank to use the
+    <desc>JULIA_DEPOT_PATH for building and running JuliaELM; blank to use the
       environment's (or ~/.julia).</desc>
   </entry>
 
   <entry id="ELM_USRDAT_NAME">
     <type>char</type>
     <default_value>UNSET</default_value>
-    <group>run_component_juelm</group>
+    <group>run_component_juliaelm</group>
     <file>env_run.xml</file>
     <desc>Dataset name for the ELM_USRDAT grid. It keeps ELM's name because
       cime_config/config_grids.xml uses it to find the domain file.</desc>
   </entry>
 
   <description>
-    <desc compset="_JUELM">Julia port of the E3SM land model (JuELM), satellite phenology:</desc>
+    <desc compset="_JULIAELM">Julia port of the E3SM land model (JuliaELM), satellite phenology:</desc>
   </description>
 
   <help>
-    JuELM is the Julia port of the E3SM Land Model. Like ELM, its namelist file is
-    lnd_in; set variables of group juelm_inparm in user_nl_juelm.
+    JuliaELM is the Julia port of the E3SM Land Model. Like ELM, its namelist file is
+    lnd_in; set variables of group juliaelm_inparm in user_nl_juliaelm.
   </help>
 
 </definitions_variables>

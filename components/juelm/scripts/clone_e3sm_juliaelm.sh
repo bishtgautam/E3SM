@@ -1,6 +1,6 @@
 #!/bin/bash
 # Make juELM-scratch/e3sm-juelm: a clone of the laptop's e3sm-elmxx on branch
-# bishtgautam/lnd/juelm (E3SM a899004464), with the submodules an ELM/juelm case needs.
+# bishtgautam/lnd/juelm (E3SM a899004464), with the submodules an ELM/juliaelm case needs.
 set -exo pipefail
 S=/Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch
 SRC=/Users/gautam.bisht/projects/e3sm/elmpy/e3sm-elmxx

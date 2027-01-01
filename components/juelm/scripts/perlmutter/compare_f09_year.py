@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare a year of monthly h0 files of f09 runs with ELM's: is JuELM as close to ELM as kELM and jELM are?
+"""Compare a year of monthly h0 files of f09 runs with ELM's: is JuliaELM as close to ELM as kELM and jELM are?
 
 Per field and run, over the twelve months, all levels and the land cells of the first run:
     re     mean |run - ELM| / mean |ELM|, weighted by cell area and days in the month (the
@@ -9,11 +9,11 @@ Per field and run, over the twelve months, all levels and the land cells of the 
 "miss" counts values that only one of the two models has.
 
 With --pass NAME, prints which fields of run NAME have a larger re than every other run
-(except runs named elm*), which is the agreed test for JuELM.
+(except runs named elm*), which is the agreed test for JuliaELM.
 
 Usage:
-    compare_f09_year.py <ELM run dir> juelm=<run dir> kelm=<run dir> [jelm=<run dir> ...]
-        [--pass juelm] [--csv FILE] [--tol 1e-7]
+    compare_f09_year.py <ELM run dir> juliaelm=<run dir> kelm=<run dir> [jelm=<run dir> ...]
+        [--pass juliaelm] [--csv FILE] [--tol 1e-7]
 
 Needs netCDF4: module load python. Takes about ten seconds.
 """

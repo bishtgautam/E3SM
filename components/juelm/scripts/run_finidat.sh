@@ -1,9 +1,9 @@
 #!/bin/bash
-# JuELM in E3SM started from an ELM restart (finidat), beside ELM's own startup from the same
+# JuliaELM in E3SM started from an ELM restart (finidat), beside ELM's own startup from the same
 # file (juELM-scratch/finidat_ref/<site>: 2 days from elm.r.0001-02-01, coupler history each
 # step), for tools/compare_cpl.jl. Also on 3 ranks for the cells of mixed grids.
 #
-#   ./run_finidat.sh <e3sm.exe built for juelm> [site ...]      output in finidat/<site>[_np<n>]
+#   ./run_finidat.sh <e3sm.exe built for juliaelm> [site ...]      output in finidat/<site>[_np<n>]
 # Sites: 1x1_brazil brazil_urban100 pamir_gla20 nhcell_mixed, and mixed (jELM's seven f19
 # cells from ELM's restart of 0001-01-02) (default: all). RANKS="1 3 7" for mixed.
 set -eo pipefail
@@ -12,9 +12,9 @@ shift
 . /Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch/env.sh
 SITES=${*:-1x1_brazil brazil_urban100 pamir_gla20 nhcell_mixed mixed}
 RANKS=${RANKS:-1}
-CASE=$JUELM_SCRATCH/cases/1x1_brazil.I1850JUELM.PNNL-L07D666226.gnu11.9f2e342b67.2026-12-29.j4
-REF=$JUELM_SCRATCH/finidat_ref
-OUT=$JUELM_SCRATCH/finidat
+CASE=$JULIAELM_SCRATCH/cases/1x1_brazil.I1850JUELM.PNNL-L07D666226.gnu11.9f2e342b67.2026-12-29.j4
+REF=$JULIAELM_SCRATCH/finidat_ref
+OUT=$JULIAELM_SCRATCH/finidat
 
 value() {  # value <file> <key>: a quoted namelist value
   sed -n -E "s/^ *$2 *= *['\"](.*)['\"].*/\1/p" "$1" | head -1
@@ -34,6 +34,8 @@ run_site() {
   base_surface=$(value $CASE/run/lnd_in fsurdat)
   rm -rf "$d"; mkdir -p "$d/timing/checkpoints"
   cp $CASE/run/*_in $CASE/run/*.nml $CASE/run/datm.streams.txt.* $CASE/run/seq_maps.rc "$d"/
+  # That case is from before the rename: its namelist is JuELM's, with the path of that package
+  sed -i '' -E "s/^( *&?)juelm_/\1juliaelm_/; s#^( *juliaelm_path *= *).*/JuELM['\"].*#\1'$JULIAELM_SRC'#" "$d/lnd_in"
   sed -i '' "s|$base_domain|$domain|g" "$d/lnd_in" "$d/datm_in"
   sed -i '' "s|$base_surface|$surface|" "$d/lnd_in"
   sed -i '' -E "s|^( *finidat *= *).*|\1'$finidat'|" "$d/lnd_in"

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 
 """
-Prepare the build of the JuELM component (juelm): its source folders, how to
-compile against and link the Julia that will run the model, and JuELM's Julia
+Prepare the build of the JuliaELM component (juliaelm): its source folders, how to
+compile against and link the Julia that will run the model, and JuliaELM's Julia
 packages installed and precompiled in the depot, so that ranks do not compile at
 run time.
 """
@@ -20,7 +20,7 @@ from CIME.utils    import expect
 
 logger = logging.getLogger(__name__)
 
-# Run by JUELM_JULIA: prints its header folder, library folder and version, one a line.
+# Run by JULIAELM_JULIA: prints its header folder, library folder and version, one a line.
 _QUESTION = ('println(abspath(Sys.BINDIR, Base.INCLUDEDIR, "julia")); '
              'println(abspath(Sys.BINDIR, Base.LIBDIR)); println(VERSION)')
 
@@ -29,12 +29,12 @@ def buildlib(bldroot, installpath, case):
 ###############################################################################
     caseroot = case.get_value("CASEROOT")
     srcroot  = case.get_value("SRCROOT")
-    julia    = case.get_value("JUELM_JULIA")
-    depot    = case.get_value("JUELM_DEPOT")
-    confdir  = os.path.join(case.get_value("CASEBUILD"), "juelmconf")
-    juelm    = os.path.join(srcroot, "components", "juelm", "external_models", "JuELM")
-    expect(os.path.isfile(os.path.join(juelm, "Project.toml")),
-           "No JuELM at {}: run git submodule update --init {}".format(juelm, juelm))
+    julia    = case.get_value("JULIAELM_JULIA")
+    depot    = case.get_value("JULIAELM_DEPOT")
+    confdir  = os.path.join(case.get_value("CASEBUILD"), "juliaelmconf")
+    juliaelm = os.path.join(srcroot, "components", "juelm", "external_models", "juliaELM")
+    expect(os.path.isfile(os.path.join(juliaelm, "Project.toml")),
+           "No JuliaELM at {}: run git submodule update --init {}".format(juliaelm, juliaelm))
 
     env = dict(os.environ)
     if depot:
@@ -43,7 +43,7 @@ def buildlib(bldroot, installpath, case):
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            universal_newlines=True)
     expect(asked.returncode == 0,
-           "JUELM_JULIA={} does not run:\n{}\nSet it with ./xmlchange JUELM_JULIA=<julia>"
+           "JULIAELM_JULIA={} does not run:\n{}\nSet it with ./xmlchange JULIAELM_JULIA=<julia>"
            .format(julia, asked.stderr))
     lines = asked.stdout.strip().splitlines()[-3:]
     answer = {"include": lines[0], "libdir": lines[1], "version": lines[2]}
@@ -51,29 +51,29 @@ def buildlib(bldroot, installpath, case):
             if f in ("libjulia.dylib", "libjulia.so")]
     expect(libs, "No libjulia in {}".format(answer["libdir"]))
     answer["library"] = os.path.join(answer["libdir"], libs[0])
-    logger.info("JuELM: Julia %s, %s", answer["version"], answer["library"])
+    logger.info("JuliaELM: Julia %s, %s", answer["version"], answer["library"])
 
-    # Install and precompile JuELM's packages once here, not on every rank at run time.
-    done = subprocess.run([julia, "--startup-file=no", "--project=" + juelm, "-e",
-                           "using Pkg; Pkg.instantiate(); Pkg.precompile(); import JuELM"],
+    # Install and precompile JuliaELM's packages once here, not on every rank at run time.
+    done = subprocess.run([julia, "--startup-file=no", "--project=" + juliaelm, "-e",
+                           "using Pkg; Pkg.instantiate(); Pkg.precompile(); import JuliaELM"],
                           env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           universal_newlines=True)
     logger.info(done.stdout)
-    expect(done.returncode == 0, "JuELM's Julia packages failed to install or precompile:\n{}"
+    expect(done.returncode == 0, "JuliaELM's Julia packages failed to install or precompile:\n{}"
            .format(done.stdout))
 
     with open(os.path.join(confdir, "Filepath"), "w") as fd:
-        fd.write("{0}/SourceMods/src.juelm\n"
+        fd.write("{0}/SourceMods/src.juliaelm\n"
                  "{1}/components/juelm/src/main\n"
                  "{1}/components/juelm/src/cpl\n"
                  "{2}/csrc\n"
-                 "{2}/include\n".format(caseroot, srcroot, juelm))
+                 "{2}/include\n".format(caseroot, srcroot, juliaelm))
     with open(os.path.join(confdir, "CIME_cppdefs"), "w") as fd:
         fd.write("")
-    with open(os.path.join(confdir, "juelm_julia.cmake"), "w") as fd:
-        fd.write('set(JUELM_JULIA_INCLUDE_DIR "{include}" "{juelm}/include")\n'
-                 'set(JUELM_JULIA_LIBRARY "{library}")\n'
-                 'set(JUELM_JULIA_LIB_DIR "{libdir}")\n'.format(juelm=juelm, **answer))
+    with open(os.path.join(confdir, "juliaelm_julia.cmake"), "w") as fd:
+        fd.write('set(JULIAELM_JULIA_INCLUDE_DIR "{include}" "{juliaelm}/include")\n'
+                 'set(JULIAELM_JULIA_LIBRARY "{library}")\n'
+                 'set(JULIAELM_JULIA_LIB_DIR "{libdir}")\n'.format(juliaelm=juliaelm, **answer))
 
 ###############################################################################
 def _main_func():

@@ -3,21 +3,21 @@
 
   compare_spread.py <natural|urban|lake> [<run> ...]
 
-Relative rms (area weighted) from ELM of the January means of JuELM, of ELM with sand, clay
+Relative rms (area weighted) from ELM of the January means of JuliaELM, of ELM with sand, clay
 and leaf area changed by 1e-13 (run_cells.sh <kind>_f09:elm:p1 with RANKS=128 NHTFRQ=0) and
 of kELM (<kind>_f09:kelm); <run>: more of run_cells.sh's runs, by <model>[.<member>][.<TAG>].
 """
 import netCDF4,glob,os,sys,numpy as np
 P=os.environ['PSCRATCH']+'/'; k=sys.argv[1]
 g=lambda p:(glob.glob(P+p) or [None])[0]
-R={'elm':g(f'e3sm_scratch/pm-cpu/f09_{k}.elm.pm-cpu.f6b5ab3cdd/run/*h0.0001-01.nc'),'juelm':g(f'juelm/cases/f09_{k}.I1850JUELM*n128*g1/run/*h0.0001-01.nc'),
+R={'elm':g(f'e3sm_scratch/pm-cpu/f09_{k}.elm.pm-cpu.f6b5ab3cdd/run/*h0.0001-01.nc'),'juliaelm':g(f'juelm/cases/f09_{k}.I1850JU*ELM*n128*g1/run/*h0.0001-01.nc'),
  'elm 1e-13':g(f'juelm/cells/runs/{k}_f09.elm.p1/*h0.0001-01.nc'),'kelm':g(f'juelm/cells/runs/{k}_f09.kelm/*h0.0001-01.nc')}
 for x in sys.argv[2:]: R[x]=g(f'juelm/cells/runs/{k}_f09.{x}/*h0.0001-01.nc')
 D={n:netCDF4.Dataset(f) for n,f in R.items() if f}
 print(k,'missing:',[n for n in R if not R[n]])
 e=D.pop('elm');A=np.ma.filled(e['area'][:],0).astype(float);rows=[]
 for v in e.variables:
-    if e[v].dimensions[:1]!=('time',) or e[v].dimensions[-2:]!=('lat','lon') or e[v].dtype.kind!='f' or v not in D['juelm'].variables or v.startswith('ERR'): continue
+    if e[v].dimensions[:1]!=('time',) or e[v].dimensions[-2:]!=('lat','lon') or e[v].dtype.kind!='f' or v not in D['juliaelm'].variables or v.startswith('ERR'): continue
     x=np.ma.filled(e[v][0].astype(float),np.nan);r=[]
     for n,d in D.items():
         if v not in d.variables: r.append(np.nan);continue

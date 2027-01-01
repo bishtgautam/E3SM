@@ -1,17 +1,17 @@
-module juelmRestMod
+module juliaelmRestMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! JuELM's restart files, written and read with PIO across ranks, as kELM's
+  ! JuliaELM's restart files, written and read with PIO across ranks, as kELM's
   ! kelmRestMod does: each rank writes and reads its own cells (pio_write_darray,
-  ! pio_read_darray); the library only packs and unpacks values (juelm_pack,
-  ! juelm_unpack) and never opens the file.
+  ! pio_read_darray); the library only packs and unpacks values (juliaelm_pack,
+  ! juliaelm_unpack) and never opens the file.
   !
-  ! The file is the one JuELM's own save_restart writes (for hosts without PIO), so
+  ! The file is the one JuliaELM's own save_restart writes (for hosts without PIO), so
   ! either can read the other's:
-  !   global attributes  source = "JuELM", nstep, l2x_fields (juelm_names('restart_tag'))
+  !   global attributes  source = "JuliaELM", nstep, l2x_fields (juliaelm_names('restart_tag'))
   !   cell(cell), lat(cell), lon(cell)    the land cells of all ranks, by grid index
-  !   <name>(cell) or <name>(cell, n_<name>)   for each variable of juelm_names('restart')
+  !   <name>(cell) or <name>(cell, n_<name>)   for each variable of juliaelm_names('restart')
   ! (dimensions in Fortran order). The cells are in grid order, so a run on any number
   ! of ranks reads it.
   !-----------------------------------------------------------------------
@@ -19,8 +19,8 @@ module juelmRestMod
   use shr_kind_mod  , only : r8 => shr_kind_r8
   use shr_sys_mod   , only : shr_sys_abort
   use iso_c_binding , only : c_null_char
-  use juelm_mod     , only : juelm_pack, juelm_unpack
-  use juelmDecompMod, only : iosys, iotype, ioformat, ncell_file, iod, cell_iodesc, CELL_FIRST, &
+  use juliaelm_mod     , only : juliaelm_pack, juliaelm_unpack
+  use juliaelmDecompMod, only : iosys, iotype, ioformat, ncell_file, iod, cell_iodesc, CELL_FIRST, &
                              library_names, library_sizes, split_names, check_pio
   use pio
 
@@ -28,12 +28,12 @@ module juelmRestMod
   save
   private
 
-  public :: juelm_rest_write, juelm_rest_read
+  public :: juliaelm_rest_write, juliaelm_rest_read
 
 contains
 
   !-----------------------------------------------------------------------
-  subroutine juelm_rest_write(path, nstep, cells, lat, lon)
+  subroutine juliaelm_rest_write(path, nstep, cells, lat, lon)
     !
     ! Write this rank's cells (grid index `cells`, coordinates `lat`, `lon`) to `path`.
     !
@@ -54,13 +54,13 @@ contains
     call layout(names, sizes)
     ncell = size(cells)
     allocate(data(sum(sizes), ncell))
-    if (juelm_pack('restart'//c_null_char, data, size(data)) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in pack restart; its backtrace is in the e3sm log')
+    if (juliaelm_pack('restart'//c_null_char, data, size(data)) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in pack restart; its backtrace is in the e3sm log')
     tag = library_names('restart_tag')
 
     call check_pio(pio_createfile(iosys, file, iotype, trim(path), ior(PIO_CLOBBER, ioformat)), &
          path, 'create')
-    call check_pio(pio_put_att(file, PIO_GLOBAL, 'source', 'JuELM'), path, 'source')
+    call check_pio(pio_put_att(file, PIO_GLOBAL, 'source', 'JuliaELM'), path, 'source')
     call check_pio(pio_put_att(file, PIO_GLOBAL, 'nstep', nstep), path, 'nstep')
     if (len(tag) > 0) call check_pio(pio_put_att(file, PIO_GLOBAL, 'l2x_fields', tag), path, 'l2x_fields')
     call check_pio(pio_def_dim(file, 'cell', ncell_file, cell_dim), path, 'cell')
@@ -101,10 +101,10 @@ contains
     end do
     call pio_closefile(file)
 
-  end subroutine juelm_rest_write
+  end subroutine juliaelm_rest_write
 
   !-----------------------------------------------------------------------
-  subroutine juelm_rest_read(path, nstep, cells)
+  subroutine juliaelm_rest_read(path, nstep, cells)
     !
     ! Read this rank's cells (grid index `cells`) from `path`; nstep: the step it was
     ! written after.
@@ -140,26 +140,26 @@ contains
 
     call check_pio(pio_inq_dimid(file, 'cell', dimid), path, 'cell')
     call check_pio(pio_inq_dimlen(file, dimid, n), path, 'cell')
-    if (n /= ncell_file) call shr_sys_abort('JuELM: '//trim(path)//' has other land cells than this run')
+    if (n /= ncell_file) call shr_sys_abort('JuliaELM: '//trim(path)//' has other land cells than this run')
     allocate(got(ncell))
     call check_pio(pio_inq_varid(file, 'cell', var), path, 'cell')
     call pio_read_darray(file, var, iod(cell_iodesc(PIO_INT, 1, CELL_FIRST)), got, status)
     call check_pio(status, path, 'cell')
-    if (any(got /= cells)) call shr_sys_abort('JuELM: '//trim(path)//' has other land cells than this run')
+    if (any(got /= cells)) call shr_sys_abort('JuliaELM: '//trim(path)//' has other land cells than this run')
 
     at = 0
     do v = 1, size(names)
        call pio_seterrorhandling(file, PIO_BCAST_ERROR)
        status = pio_inq_varid(file, trim(names(v)), var)
        call pio_seterrorhandling(file, PIO_INTERNAL_ERROR)
-       if (status /= PIO_NOERR) call shr_sys_abort('JuELM: '//trim(path)//' has no '//trim(names(v)))
+       if (status /= PIO_NOERR) call shr_sys_abort('JuliaELM: '//trim(path)//' has no '//trim(names(v)))
        call check_pio(pio_inq_varndims(file, var, ndims), path, names(v))
        n = 1
        if (ndims == 2) then
           call check_pio(pio_inq_vardimid(file, var, dimids), path, names(v))
           call check_pio(pio_inq_dimlen(file, dimids(2), n), path, names(v))
        end if
-       if (n /= sizes(v)) call shr_sys_abort('JuELM: '//trim(names(v))//' of '//trim(path)// &
+       if (n /= sizes(v)) call shr_sys_abort('JuliaELM: '//trim(names(v))//' of '//trim(path)// &
             ' has another size than this run''s')
        allocate(buf(ncell, sizes(v)))
        call pio_read_darray(file, var, iod(cell_iodesc(PIO_DOUBLE, sizes(v), CELL_FIRST)), buf, status)
@@ -172,10 +172,10 @@ contains
     end do
     call pio_closefile(file)
 
-    if (juelm_unpack('restart'//c_null_char, data, size(data), tag//c_null_char) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in unpack restart; its backtrace is in the e3sm log')
+    if (juliaelm_unpack('restart'//c_null_char, data, size(data), tag//c_null_char) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in unpack restart; its backtrace is in the e3sm log')
 
-  end subroutine juelm_rest_read
+  end subroutine juliaelm_rest_read
 
   !-----------------------------------------------------------------------
   subroutine layout(names, sizes)
@@ -185,4 +185,4 @@ contains
     call library_sizes('restart', size(names), sizes)
   end subroutine layout
 
-end module juelmRestMod
+end module juliaelmRestMod

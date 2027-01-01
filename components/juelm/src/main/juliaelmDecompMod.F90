@@ -1,20 +1,20 @@
-module juelmDecompMod
+module juliaelmDecompMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! PIO decompositions over the land cells, for the files JuELM's wrappers write
+  ! PIO decompositions over the land cells, for the files JuliaELM's wrappers write
   ! and read across ranks (restart, history). A file lists the land cells of all
   ! ranks in the order of their grid index (dimension `cell`), so it does not
   ! depend on the number of ranks; `positions` places this rank's cells in it.
   !
   ! A variable of n values per cell is laid out either
-  !   CELL_FIRST  (cell, n)   in Fortran order -- restart files, as JuELM's own
+  !   CELL_FIRST  (cell, n)   in Fortran order -- restart files, as JuliaELM's own
   !                           save_restart writes them; buffer (ncell, n)
   !   VALUE_FIRST (n, cell)   -- history files; buffer (n, ncell), which is what
-  !                           juelm_pack gives for one variable
+  !                           juliaelm_pack gives for one variable
   ! and the decomposition of each (type, n, layout) is built on first use.
   !
-  ! Also the library's names and sizes (juelm_names, juelm_sizes) as Fortran
+  ! Also the library's names and sizes (juliaelm_names, juliaelm_sizes) as Fortran
   ! strings and arrays.
   !-----------------------------------------------------------------------
 
@@ -22,7 +22,7 @@ module juelmDecompMod
   use shr_sys_mod  , only : shr_sys_abort
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype, shr_pio_getioformat
   use iso_c_binding, only : c_null_char, c_int
-  use juelm_mod    , only : juelm_names, juelm_sizes
+  use juliaelm_mod    , only : juliaelm_names, juliaelm_sizes
   use pio
 
   implicit none
@@ -70,7 +70,7 @@ contains
     do idx = 1, n_iod
        if (iod_type(idx) == xtype .and. iod_n(idx) == n .and. iod_layout(idx) == layout) return
     end do
-    if (n_iod == MAX_IOD) call shr_sys_abort('JuELM: too many PIO decompositions')
+    if (n_iod == MAX_IOD) call shr_sys_abort('JuliaELM: too many PIO decompositions')
     n_iod = n_iod + 1
     idx = n_iod
     iod_type(idx) = xtype
@@ -102,7 +102,7 @@ contains
   !-----------------------------------------------------------------------
   function library_names(what) result(names)
     !
-    ! juelm_names(what) as a Fortran string.
+    ! juliaelm_names(what) as a Fortran string.
     !
     character(len=*), intent(in)  :: what
     character(len=:), allocatable :: names
@@ -111,12 +111,12 @@ contains
     integer :: n
 
     allocate(chars(1))
-    if (juelm_names(what//c_null_char, chars, 1_c_int, needed) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in names of '//what//'; its backtrace is in the e3sm log')
+    if (juliaelm_names(what//c_null_char, chars, 1_c_int, needed) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in names of '//what//'; its backtrace is in the e3sm log')
     deallocate(chars)
     allocate(chars(needed))
-    if (juelm_names(what//c_null_char, chars, needed, needed) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in names of '//what//'; its backtrace is in the e3sm log')
+    if (juliaelm_names(what//c_null_char, chars, needed, needed) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in names of '//what//'; its backtrace is in the e3sm log')
     allocate(character(len=needed-1) :: names)
     do n = 1, needed - 1
        names(n:n) = chars(n)
@@ -130,8 +130,8 @@ contains
     integer             , intent(in)  :: nvar
     integer, allocatable, intent(out) :: sizes(:)
     integer(c_int) :: got(max(nvar, 1))
-    if (juelm_sizes(what//c_null_char, got, nvar) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in sizes of '//what//'; its backtrace is in the e3sm log')
+    if (juliaelm_sizes(what//c_null_char, got, nvar) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in sizes of '//what//'; its backtrace is in the e3sm log')
     sizes = got(1:nvar)
   end subroutine library_sizes
 
@@ -166,7 +166,7 @@ contains
   subroutine check_pio(status, path, what)
     integer         , intent(in) :: status
     character(len=*), intent(in) :: path, what
-    if (status /= PIO_NOERR) call shr_sys_abort('JuELM: PIO failed on '//trim(what)//' of '//trim(path))
+    if (status /= PIO_NOERR) call shr_sys_abort('JuliaELM: PIO failed on '//trim(what)//' of '//trim(path))
   end subroutine check_pio
 
-end module juelmDecompMod
+end module juliaelmDecompMod

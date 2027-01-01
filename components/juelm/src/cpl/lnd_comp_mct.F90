@@ -2,9 +2,9 @@ module lnd_comp_mct
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! MCT coupling layer for JuELM. Structured after components/jelm's.
+  ! MCT coupling layer for JuliaELM. Structured after components/jelm's.
   !
-  ! The coupler's field lists and arrays go to Julia as they are; JuELM picks the
+  ! The coupler's field lists and arrays go to Julia as they are; JuliaELM picks the
   ! fields it needs by name.
   !-----------------------------------------------------------------------
 
@@ -20,8 +20,8 @@ module lnd_comp_mct
   use shr_file_mod    , only : shr_file_getunit, shr_file_getlogunit, shr_file_getloglevel
   use shr_file_mod    , only : shr_file_setlogunit, shr_file_setloglevel, shr_file_setio
   use perf_mod        , only : t_startf, t_stopf
-  use juelm_mod       , only : juelm_get_export
-  use juelmMod
+  use juliaelm_mod       , only : juliaelm_get_export
+  use juliaelmMod
 
   implicit none
   save
@@ -67,25 +67,25 @@ contains
           iulog = shr_file_getUnit()
           call shr_file_setIO('lnd_modelio.nml'//trim(seq_comm_suffix(LNDID)), iulog)
        end if
-       write(iulog,*) 'JuELM land model initialization'
+       write(iulog,*) 'JuliaELM land model initialization'
     end if
     call shr_file_setLogUnit(iulog)
 
     call seq_infodata_GetData(infodata, case_name=case_name, start_type=start_type)
     call seq_timemgr_EClockGetData(EClock, calendar=calendar, dtime=dtime, start_ymd=start_ymd)
     if (trim(calendar) /= 'NO_LEAP') &
-         call shr_sys_abort('JuELM: needs the NO_LEAP calendar, not '//trim(calendar))
+         call shr_sys_abort('JuliaELM: needs the NO_LEAP calendar, not '//trim(calendar))
 
-    call t_startf('juelm_init')
+    call t_startf('juliaelm_init')
     continues = trim(start_type) /= 'startup'
-    call juelm_lnd_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, continues, &
+    call juliaelm_lnd_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, continues, &
          seq_flds_x2l_fields, seq_flds_l2x_fields)
     if (continues) then
-       call juelm_read_restart(last)
+       call juliaelm_read_restart(last)
        nstep = last + 1
     end if
-    call juelm_lnd_open_history(continues)
-    call t_stopf('juelm_init')
+    call juliaelm_lnd_open_history(continues)
+    call t_stopf('juliaelm_init')
 
     ! The segments cover the land cells only, but the size is that of the whole grid:
     ! the coupler compares it with the atmosphere's.
@@ -96,14 +96,14 @@ contains
     call mct_aVect_zero(x2l_l)
     call mct_aVect_init(l2x_l, rList=seq_flds_l2x_fields, lsize=ncell)
     call mct_aVect_zero(l2x_l)
-    if (juelm_get_export(l2x_l%rAttr, size(l2x_l%rAttr)) /= 0) &
-         call shr_sys_abort('JuELM: no export at initialization')
+    if (juliaelm_get_export(l2x_l%rAttr, size(l2x_l%rAttr)) /= 0) &
+         call shr_sys_abort('JuliaELM: no export at initialization')
 
     call seq_infodata_PutData(infodata, lnd_present=.true., lnd_prognostic=.true., &
          lnd_nx=ni, lnd_ny=nj)
 
     if (masterproc) then
-       write(iulog,*) 'JuELM: initialized, next step ', nstep
+       write(iulog,*) 'JuliaELM: initialized, next step ', nstep
        call shr_sys_flush(iulog)
     end if
     call shr_file_setLogUnit(shrlogunit)
@@ -114,7 +114,7 @@ contains
   !===============================================================================
   subroutine lnd_run_mct(EClock, cdata, x2l_l, l2x_l)
     !
-    ! Advance one coupling interval, which is one JuELM step. EClock is at its end.
+    ! Advance one coupling interval, which is one JuliaELM step. EClock is at its end.
     ! As ELM, the first call of a cold start runs step 0 and step 1 with the same forcing.
     !
     type(ESMF_Clock), intent(inout) :: EClock
@@ -130,17 +130,17 @@ contains
     call seq_infodata_GetData(infodata, nextsw_cday=next_sw_calday, orb_eccen=orbit(1), &
          orb_obliqr=orbit(2), orb_lambm0=orbit(3), orb_mvelpp=orbit(4))
     call ESMF_ClockGet(EClock, currTime=now, startTime=start, rc=rc)
-    if (rc /= ESMF_SUCCESS) call shr_sys_abort('JuELM: ESMF_ClockGet failed')
+    if (rc /= ESMF_SUCCESS) call shr_sys_abort('JuliaELM: ESMF_ClockGet failed')
 
-    call t_startf('juelm_run')
+    call t_startf('juliaelm_run')
     if (nstep == 0) call advance(start)
     call advance(now)
-    call t_stopf('juelm_run')
+    call t_stopf('juliaelm_run')
 
     if (seq_timemgr_RestartAlarmIsOn(EClock)) then
-       call t_startf('juelm_restart')
-       call juelm_write_restart(nstep - 1, ymd, tod)
-       call t_stopf('juelm_restart')
+       call t_startf('juliaelm_restart')
+       call juliaelm_write_restart(nstep - 1, ymd, tod)
+       call t_stopf('juliaelm_restart')
     end if
 
   contains
@@ -150,11 +150,11 @@ contains
       integer :: year, month, day_of_month, day
       call ESMF_TimeGet(time, yy=year, mm=month, dd=day_of_month, s=tod, rc=rc)
       if (rc == ESMF_SUCCESS) call ESMF_TimeGet(time, dayOfYear=day, rc=rc)
-      if (rc /= ESMF_SUCCESS) call shr_sys_abort('JuELM: ESMF_TimeGet failed')
+      if (rc /= ESMF_SUCCESS) call shr_sys_abort('JuliaELM: ESMF_TimeGet failed')
       ymd = year*10000 + month*100 + day_of_month
-      call juelm_lnd_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, orbit)
+      call juliaelm_lnd_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, orbit)
       if (masterproc .and. (nstep == 0 .or. tod == 0)) then
-         write(iulog,'(a,i9,a,i9.8,a,i6)') ' JuELM: step ', nstep, ' ends ', ymd, ' ', tod
+         write(iulog,'(a,i9,a,i9.8,a,i6)') ' JuliaELM: step ', nstep, ' ends ', ymd, ' ', tod
          call shr_sys_flush(iulog)
       end if
       nstep = nstep + 1
@@ -169,7 +169,7 @@ contains
     type(seq_cdata) , intent(inout) :: cdata
     type(mct_aVect) , intent(inout) :: x2l_l, l2x_l
 
-    call juelm_lnd_final()
+    call juliaelm_lnd_final()
 
   end subroutine lnd_final_mct
 

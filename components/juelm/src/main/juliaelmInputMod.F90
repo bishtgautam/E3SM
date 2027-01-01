@@ -1,17 +1,17 @@
-module juelmInputMod
+module juliaelmInputMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! Reads JuELM's input files with PIO and hands the arrays to the library
-  ! (juelm_put_input), as kELM's Fortran wrappers do (kelmSurfdataMod,
+  ! Reads JuliaELM's input files with PIO and hands the arrays to the library
+  ! (juliaelm_put_input), as kELM's Fortran wrappers do (kelmSurfdataMod,
   ! kelmPftconMod, kelmSnicarMod): the library opens no file.
   !
   ! The surface dataset is read for the cells this rank owns only, with
   ! pio_read_darray and a decomposition built from their grid indices, so memory
   ! and I/O per rank follow the owned cells, not the global grid. A field goes to
-  ! JuELM as (cell, other dimensions...), in the order of `cells`. Which fields:
-  ! the library's list (juelm_names); those missing on the file are left out,
-  ! and JuELM decides whether it needs them.
+  ! JuliaELM as (cell, other dimensions...), in the order of `cells`. Which fields:
+  ! the library's list (juliaelm_names); those missing on the file are left out,
+  ! and JuliaELM decides whether it needs them.
   !
   ! Two grid conventions, detected per field as kelmSurfdataMod does:
   !   unstructured  `gridcell` first,             e.g. PCT_NAT_PFT(gridcell, natpft)
@@ -25,7 +25,7 @@ module juelmInputMod
   ! is read whole (pio_get_var, which reads on the I/O tasks and broadcasts).
   !
   ! Values that a file marks as missing (_FillValue, missing_value) become NaN, as
-  ! JuELM's own readers (NCDatasets) give them.
+  ! JuliaELM's own readers (NCDatasets) give them.
   !-----------------------------------------------------------------------
 
   use shr_kind_mod , only : r8 => shr_kind_r8, CL => shr_kind_CL
@@ -33,16 +33,16 @@ module juelmInputMod
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype
   use iso_c_binding, only : c_null_char, c_int
   use, intrinsic :: ieee_arithmetic, only : ieee_value, ieee_quiet_nan
-  use juelm_mod    , only : juelm_put_input
-  use juelmDecompMod, only : library_names
+  use juliaelm_mod    , only : juliaelm_put_input
+  use juliaelmDecompMod, only : library_names
   use pio
 
   implicit none
   save
   private
 
-  public :: juelm_read_inputs
-  public :: juelm_read_finidat
+  public :: juliaelm_read_inputs
+  public :: juliaelm_read_finidat
 
   integer, parameter :: MAX_DIMS = 8
 
@@ -58,10 +58,10 @@ module juelmInputMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine juelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, fsnowaging, &
+  subroutine juliaelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, fsnowaging, &
        ngrid, cells)
     !
-    ! Read the four input files and hand them to JuELM, before juelm_init.
+    ! Read the four input files and hand them to JuliaELM, before juliaelm_init.
     ! ngrid: cells of the whole grid (ni*nj); cells: this rank's, grid index from 1.
     !
     character(len=*), intent(in) :: inst_name, fsurdat, paramfile, fsnowoptics, fsnowaging
@@ -78,16 +78,16 @@ contains
 
     call free_iodescs()
 
-  end subroutine juelm_read_inputs
+  end subroutine juliaelm_read_inputs
 
   !-----------------------------------------------------------------------
-  subroutine juelm_read_finidat(inst_name, path, ni, cells)
+  subroutine juliaelm_read_finidat(inst_name, path, ni, cells)
     !
     ! An ELM restart file as the initial state (finidat), as kELM's kelmFinidatMod: every
     ! rank reads each variable whole and keeps the landunits, columns and patches of its
-    ! own cells, which go to JuELM by entity first (in the file's order), with
+    ! own cells, which go to JuliaELM by entity first (in the file's order), with
     ! "<dimension>_cell", the rank's cell (from 1) of each entity. Which variables: the
-    ! library's list (juelm_names('finidat')); JuELM checks that it has them all.
+    ! library's list (juliaelm_names('finidat')); JuliaELM checks that it has them all.
     ! A cell's grid index is (jxy-1)*ni + ixy, as the domain file orders the cells.
     !
     character(len=*), intent(in) :: inst_name, path
@@ -128,7 +128,7 @@ contains
        end do
     end do
     do n = 1, size(cells)
-       if (count(on_rank == n) /= 1) call shr_sys_abort('JuELM: the finidat '//trim(path)// &
+       if (count(on_rank == n) /= 1) call shr_sys_abort('JuliaELM: the finidat '//trim(path)// &
             ' does not hold the cells of this grid')
     end do
 
@@ -155,13 +155,13 @@ contains
        call pio_seterrorhandling(file, PIO_BCAST_ERROR)
        status = pio_inq_varid(file, trim(name), varid)
        call pio_seterrorhandling(file, PIO_INTERNAL_ERROR)
-       if (status /= PIO_NOERR) cycle   ! JuELM says which it misses
+       if (status /= PIO_NOERR) cycle   ! JuliaELM says which it misses
        call check(pio_inq_varid(file, trim(name), var), path, name)
        call describe(file, var, path, name, xtype, ndims, dimids, dimname, dimlen)
-       if (ndims < 1 .or. ndims > 2) call shr_sys_abort('JuELM: finidat variable '//trim(name)// &
+       if (ndims < 1 .or. ndims > 2) call shr_sys_abort('JuliaELM: finidat variable '//trim(name)// &
             ' is not by entity, or by entity and level')
        d = findloc(DIMS, dimname(ndims), 1)
-       if (d == 0) call shr_sys_abort('JuELM: finidat variable '//trim(name)//' is on '//trim(dimname(ndims)))
+       if (d == 0) call shr_sys_abort('JuliaELM: finidat variable '//trim(name)//' is on '//trim(dimname(ndims)))
        nlev = 1
        if (ndims == 2) nlev = dimlen(1)
        allocate(buf(nlev*dimlen(ndims)))
@@ -191,12 +191,12 @@ contains
     end do
     call pio_closefile(file)
 
-  end subroutine juelm_read_finidat
+  end subroutine juliaelm_read_finidat
 
   !-----------------------------------------------------------------------
   subroutine read_surface(path, ngrid, cells)
     !
-    ! The fields of JuELM's list, for this rank's cells.
+    ! The fields of JuliaELM's list, for this rank's cells.
     !
     character(len=*), intent(in) :: path
     integer         , intent(in) :: ngrid
@@ -227,7 +227,7 @@ contains
        call pio_seterrorhandling(file, PIO_BCAST_ERROR)
        status = pio_inq_varid(file, trim(name), varid)
        call pio_seterrorhandling(file, PIO_INTERNAL_ERROR)
-       if (status /= PIO_NOERR) cycle   ! not on this file: JuELM decides
+       if (status /= PIO_NOERR) cycle   ! not on this file: JuliaELM decides
        call check(pio_inq_varid(file, trim(name), var), path, name)
 
        call describe(file, var, path, name, xtype, ndims, dimids, dimname, dimlen)
@@ -239,10 +239,10 @@ contains
        else if (ndims >= 2 .and. dimname(1) == 'lsmlon' .and. dimname(2) == 'lsmlat') then
           ngriddims = 2
        else
-          call shr_sys_abort('JuELM: '//trim(name)//' of '//trim(path)// &
+          call shr_sys_abort('JuliaELM: '//trim(name)//' of '//trim(path)// &
                ' does not start with gridcell or lsmlon, lsmlat')
        end if
-       if (product(dimlen(1:ngriddims)) /= ngrid) call shr_sys_abort('JuELM: the grid of '// &
+       if (product(dimlen(1:ngriddims)) /= ngrid) call shr_sys_abort('JuliaELM: the grid of '// &
             trim(path)//' is not that of the domain file')
        nextra = ndims - ngriddims
        has_time = .false.
@@ -342,7 +342,7 @@ contains
 
     call check(pio_inq_vartype(file, var, xtype), path, name)
     call check(pio_inq_varndims(file, var, ndims), path, name)
-    if (ndims > MAX_DIMS) call shr_sys_abort('JuELM: too many dimensions in '//trim(name))
+    if (ndims > MAX_DIMS) call shr_sys_abort('JuliaELM: too many dimensions in '//trim(name))
     if (ndims > 0) call check(pio_inq_vardimid(file, var, dimids(1:ndims)), path, name)
     do d = 1, ndims
        call check(pio_inq_dimname(file, dimids(d), dimname(d)), path, name)
@@ -395,7 +395,7 @@ contains
        end if
     end do
 
-    if (n_iod == MAX_IOD) call shr_sys_abort('JuELM: too many PIO decompositions')
+    if (n_iod == MAX_IOD) call shr_sys_abort('JuliaELM: too many PIO decompositions')
     n_iod = n_iod + 1
     idx = n_iod
     iod_type(idx) = xtype
@@ -432,9 +432,9 @@ contains
     integer(c_int) :: dims(max(size(shape), 1))
 
     dims(1:size(shape)) = shape
-    if (juelm_put_input(kind//c_null_char, trim(name)//c_null_char, values, size(values), &
+    if (juliaelm_put_input(kind//c_null_char, trim(name)//c_null_char, values, size(values), &
          dims, size(shape)) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in put_input of '//trim(name)// &
+         call shr_sys_abort('JuliaELM: Julia failed in put_input of '//trim(name)// &
          '; its backtrace is in the e3sm log')
 
   end subroutine put
@@ -443,7 +443,7 @@ contains
   subroutine check(status, path, what)
     integer         , intent(in) :: status
     character(len=*), intent(in) :: path, what
-    if (status /= PIO_NOERR) call shr_sys_abort('JuELM: cannot read '//trim(what)//' of '//trim(path))
+    if (status /= PIO_NOERR) call shr_sys_abort('JuliaELM: cannot read '//trim(what)//' of '//trim(path))
   end subroutine check
 
-end module juelmInputMod
+end module juliaelmInputMod

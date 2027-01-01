@@ -1,13 +1,13 @@
-module juelmMod
+module juliaelmMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! The parts of JuELM that belong to E3SM: namelist, domain, decomposition, the
-  ! input files (juelmInputMod: read with PIO, each rank its own cells, as kELM's
-  ! wrappers do), restart (juelmRestMod) and history (juelmHistMod), all with PIO across
-  ! ranks: the library never opens a file in E3SM. The land model itself is Julia (the JuELM
-  ! package in external_models/JuELM), reached through its Fortran bindings
-  ! juelm_mod (external_models/JuELM/include/juelm_mod.F90).
+  ! The parts of JuliaELM that belong to E3SM: namelist, domain, decomposition, the
+  ! input files (juliaelmInputMod: read with PIO, each rank its own cells, as kELM's
+  ! wrappers do), restart (juliaelmRestMod) and history (juliaelmHistMod), all with PIO across
+  ! ranks: the library never opens a file in E3SM. The land model itself is Julia (the JuliaELM
+  ! package in external_models/juliaELM), reached through its Fortran bindings
+  ! juliaelm_mod (external_models/juliaELM/include/juliaelm_mod.F90).
   !
   ! Structured after components/jelm's jelmMod.F90.
   !-----------------------------------------------------------------------
@@ -16,11 +16,11 @@ module juelmMod
   use shr_sys_mod  , only : shr_sys_abort, shr_sys_flush
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype
   use iso_c_binding, only : c_null_char
-  use juelm_mod
-  use juelmInputMod, only : juelm_read_inputs, juelm_read_finidat
-  use juelmDecompMod, only : decomp_init
-  use juelmRestMod , only : juelm_rest_write, juelm_rest_read
-  use juelmHistMod , only : juelm_hist_init, juelm_hist_step, juelm_hist_final
+  use juliaelm_mod
+  use juliaelmInputMod, only : juliaelm_read_inputs, juliaelm_read_finidat
+  use juliaelmDecompMod, only : decomp_init
+  use juliaelmRestMod , only : juliaelm_rest_write, juliaelm_rest_read
+  use juliaelmHistMod , only : juliaelm_hist_init, juliaelm_hist_step, juliaelm_hist_final
   use pio
   use mpi
 
@@ -28,8 +28,8 @@ module juelmMod
   save
   private
 
-  public :: juelm_lnd_init, juelm_lnd_run, juelm_lnd_final
-  public :: juelm_write_restart, juelm_read_restart, juelm_lnd_open_history
+  public :: juliaelm_lnd_init, juliaelm_lnd_run, juliaelm_lnd_final
+  public :: juliaelm_write_restart, juliaelm_read_restart, juliaelm_lnd_open_history
 
   logical , public :: masterproc = .false.
   integer , public :: mpicom_lnd, iam, npes
@@ -47,7 +47,7 @@ module juelmMod
   integer, allocatable :: counts(:), starts(:)
   integer, allocatable :: positions(:) ! of this rank's cells among all land cells, by grid index
   integer :: npatch, nrestart, nhistory  ! patches by cell, and values by cell
-  integer :: hist_nsteps = 48          ! h1 tape (juelmHistMod)
+  integer :: hist_nsteps = 48          ! h1 tape (juliaelmHistMod)
   logical :: hist_monthly = .false.
   integer :: hist_nhtfrq = 0, hist_mfilt = 1   ! h0 tape
   integer :: start_ymd_run = 0, dtime_run = 0
@@ -56,7 +56,7 @@ module juelmMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine juelm_lnd_init(inst_name, case, dtime, start_ymd, continues, x2l_names, l2x_names)
+  subroutine juliaelm_lnd_init(inst_name, case, dtime, start_ymd, continues, x2l_names, l2x_names)
     !
     ! Read the namelist and domain, share out the land cells, start Julia and the
     ! model (cold). If this run continues, its restart file is read later.
@@ -67,7 +67,7 @@ contains
     character(len=*), intent(in) :: x2l_names, l2x_names
 
     character(len=CL)  :: fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging
-    character(len=CL)  :: finidat, juelm_path, juelm_depot
+    character(len=CL)  :: finidat, juliaelm_path, juliaelm_depot
     real(r8)           :: co2_ppmv
     logical            :: use_top_solar_rad, use_finetop_rad
     logical            :: use_soil_freezing_fix, use_lake_snow_sublimation_fix, use_frost_dew_roundoff_fix, use_modified_infil
@@ -78,8 +78,8 @@ contains
     character(len=CXX) :: fields
     logical            :: hist_empty_htapes, use_gpu
     integer :: unit, ierr, mine, kinds, all_kinds, k, comm_node, node_rank
-    namelist /juelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
-         co2_ppmv, hist_nsteps, hist_monthly, finidat, juelm_path, juelm_depot, use_top_solar_rad, &
+    namelist /juliaelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
+         co2_ppmv, hist_nsteps, hist_monthly, finidat, juliaelm_path, juliaelm_depot, use_top_solar_rad, &
          use_finetop_rad, use_soil_freezing_fix, use_lake_snow_sublimation_fix, &
          use_frost_dew_roundoff_fix, use_modified_infil, use_all_plant_types, hist_fincl1, hist_empty_htapes, hist_nhtfrq, &
          hist_mfilt, use_gpu
@@ -87,7 +87,7 @@ contains
     case_name = case
     finidat = ' '
     fsurdat = ' '
-    juelm_depot = ' '
+    juliaelm_depot = ' '
     use_top_solar_rad = .false.
     use_finetop_rad = .false.
     use_soil_freezing_fix = .false.
@@ -103,9 +103,9 @@ contains
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('JuELM: cannot open lnd_in')
-    read(unit, nml=juelm_inparm, iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('JuELM: cannot read juelm_inparm in lnd_in')
+    if (ierr /= 0) call shr_sys_abort('JuliaELM: cannot open lnd_in')
+    read(unit, nml=juliaelm_inparm, iostat=ierr)
+    if (ierr /= 0) call shr_sys_abort('JuliaELM: cannot read juliaelm_inparm in lnd_in')
     close(unit)
 
     if (use_gpu) then   ! the h1 tape is only written from the CPU
@@ -124,19 +124,19 @@ contains
     call decomp_init(inst_name, ncell_all, positions)
 
     if (masterproc) then
-       write(iulog,*) 'JuELM: package      = ', trim(juelm_path)
-       write(iulog,*) 'JuELM: depot        = ', trim(juelm_depot)
-       write(iulog,*) 'JuELM: surface data = ', trim(fsurdat)
-       write(iulog,*) 'JuELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
-       if (finidat /= ' ') write(iulog,*) 'JuELM: starts from  = ', trim(finidat)
-       if (use_gpu) write(iulog,*) 'JuELM: steps on GPUs (use_gpu), no h1 tape'
-       if (use_top_solar_rad) write(iulog,*) 'JuELM: TOP          = on (use_top_solar_rad)'
-       if (use_finetop_rad)   write(iulog,*) 'JuELM: fineTOP      = on (use_finetop_rad)'
-       if (use_soil_freezing_fix)         write(iulog,*) 'JuELM: use_soil_freezing_fix = on'
-       if (use_lake_snow_sublimation_fix) write(iulog,*) 'JuELM: use_lake_snow_sublimation_fix = on'
-       if (use_frost_dew_roundoff_fix)    write(iulog,*) 'JuELM: use_frost_dew_roundoff_fix = on'
-       if (use_modified_infil)            write(iulog,*) 'JuELM: use_modified_infil = on'
-       if (use_all_plant_types)           write(iulog,*) 'JuELM: use_all_plant_types = on'
+       write(iulog,*) 'JuliaELM: package      = ', trim(juliaelm_path)
+       write(iulog,*) 'JuliaELM: depot        = ', trim(juliaelm_depot)
+       write(iulog,*) 'JuliaELM: surface data = ', trim(fsurdat)
+       write(iulog,*) 'JuliaELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
+       if (finidat /= ' ') write(iulog,*) 'JuliaELM: starts from  = ', trim(finidat)
+       if (use_gpu) write(iulog,*) 'JuliaELM: steps on GPUs (use_gpu), no h1 tape'
+       if (use_top_solar_rad) write(iulog,*) 'JuliaELM: TOP          = on (use_top_solar_rad)'
+       if (use_finetop_rad)   write(iulog,*) 'JuliaELM: fineTOP      = on (use_finetop_rad)'
+       if (use_soil_freezing_fix)         write(iulog,*) 'JuliaELM: use_soil_freezing_fix = on'
+       if (use_lake_snow_sublimation_fix) write(iulog,*) 'JuliaELM: use_lake_snow_sublimation_fix = on'
+       if (use_frost_dew_roundoff_fix)    write(iulog,*) 'JuliaELM: use_frost_dew_roundoff_fix = on'
+       if (use_modified_infil)            write(iulog,*) 'JuliaELM: use_modified_infil = on'
+       if (use_all_plant_types)           write(iulog,*) 'JuliaELM: use_all_plant_types = on'
        call shr_sys_flush(iulog)
     end if
 
@@ -174,22 +174,22 @@ contains
          'use_gpu='//merge('1', '0', use_gpu)//new_line('a')// &
          'node_rank='//trim(numbers(6))//new_line('a')
 
-    call check(juelm_start(trim(juelm_path)//c_null_char, trim(juelm_depot)//c_null_char), &
+    call check(juliaelm_start(trim(juliaelm_path)//c_null_char, trim(juliaelm_depot)//c_null_char), &
          'start')
     ! The library opens no file: the input files are read here and handed over.
-    if (fsurdat /= ' ') call juelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, &
+    if (fsurdat /= ' ') call juliaelm_read_inputs(inst_name, fsurdat, paramfile, fsnowoptics, &
          fsnowaging, ni*nj, cells)
-    if (fsurdat /= ' ' .and. finidat /= ' ') call juelm_read_finidat(inst_name, finidat, ni, cells)
-    call check(juelm_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
+    if (fsurdat /= ' ' .and. finidat /= ' ') call juliaelm_read_finidat(inst_name, finidat, ni, cells)
+    call check(juliaelm_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
          cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine, kinds), 'init')
     call mpi_allreduce(mine, npatch, 1, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
     call mpi_allreduce(kinds, all_kinds, 1, MPI_INTEGER, MPI_BOR, mpicom_lnd, ierr)
-    call check(juelm_build(npatch, all_kinds, nrestart, nhistory), 'build')
+    call check(juliaelm_build(npatch, all_kinds, nrestart, nhistory), 'build')
 
-  end subroutine juelm_lnd_init
+  end subroutine juliaelm_lnd_init
 
   !-----------------------------------------------------------------------
-  subroutine juelm_lnd_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit)
+  subroutine juliaelm_lnd_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit)
     !
     ! One step, which ends at the given date, seconds and day of the year.
     !
@@ -199,45 +199,45 @@ contains
     real(r8), intent(in)    :: next_sw_calday
     real(r8), intent(in)    :: orbit(4)
 
-    call check(juelm_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
+    call check(juliaelm_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
          next_sw_calday, orbit), 'step')
-    call juelm_hist_step(nstep, ymd, tod)
+    call juliaelm_hist_step(nstep, ymd, tod)
 
-  end subroutine juelm_lnd_run
+  end subroutine juliaelm_lnd_run
 
   !-----------------------------------------------------------------------
-  subroutine juelm_lnd_open_history(continues)
+  subroutine juliaelm_lnd_open_history(continues)
     !
-    ! The history tapes (juelmHistMod); a continued run opens new files.
+    ! The history tapes (juliaelmHistMod); a continued run opens new files.
     !
     logical, intent(in) :: continues
 
-    call juelm_hist_init(case_name, dtime_run, start_ymd_run, hist_nhtfrq, hist_mfilt, hist_nsteps, &
+    call juliaelm_hist_init(case_name, dtime_run, start_ymd_run, hist_nhtfrq, hist_mfilt, hist_nsteps, &
          hist_monthly, ni, nj, lon_g, lat_g, area_g, frac_g, mask_g, cells, npatch)
 
-  end subroutine juelm_lnd_open_history
+  end subroutine juliaelm_lnd_open_history
 
   !-----------------------------------------------------------------------
-  subroutine juelm_write_restart(nstep, ymd, tod)
+  subroutine juliaelm_write_restart(nstep, ymd, tod)
 
     integer, intent(in) :: nstep, ymd, tod
     character(len=CL) :: path
     integer :: unit
 
-    write(path,'(2a,i4.4,2("-",i2.2),"-",i5.5,a)') trim(case_name), '.juelm.r.', ymd/10000, &
+    write(path,'(2a,i4.4,2("-",i2.2),"-",i5.5,a)') trim(case_name), '.juliaelm.r.', ymd/10000, &
          mod(ymd/100,100), mod(ymd,100), tod, '.nc'
-    call juelm_rest_write(path, nstep, cells, lat_g(cells), lon_g(cells))
+    call juliaelm_rest_write(path, nstep, cells, lat_g(cells), lon_g(cells))
     if (.not. masterproc) return
     open(newunit=unit, file='rpointer.lnd', action='write', status='replace')
     write(unit,'(a)') trim(path)
     close(unit)
-    write(iulog,*) 'JuELM: wrote restart ', trim(path)
+    write(iulog,*) 'JuliaELM: wrote restart ', trim(path)
     call shr_sys_flush(iulog)
 
-  end subroutine juelm_write_restart
+  end subroutine juliaelm_write_restart
 
   !-----------------------------------------------------------------------
-  subroutine juelm_read_restart(nstep)
+  subroutine juliaelm_read_restart(nstep)
     !
     ! Every rank reads its own cells from the file that rpointer.lnd names (PIO).
     !
@@ -247,24 +247,24 @@ contains
 
     open(newunit=unit, file='rpointer.lnd', action='read', status='old', iostat=ierr)
     if (ierr == 0) read(unit,'(a)',iostat=ierr) path
-    if (ierr /= 0) call shr_sys_abort('JuELM: cannot read rpointer.lnd')
+    if (ierr /= 0) call shr_sys_abort('JuliaELM: cannot read rpointer.lnd')
     close(unit)
-    call juelm_rest_read(path, nstep, cells)
-    if (masterproc) write(iulog,*) 'JuELM: read restart ', trim(path), ', step ', nstep
+    call juliaelm_rest_read(path, nstep, cells)
+    if (masterproc) write(iulog,*) 'JuliaELM: read restart ', trim(path), ', step ', nstep
 
-  end subroutine juelm_read_restart
+  end subroutine juliaelm_read_restart
 
   !-----------------------------------------------------------------------
-  subroutine juelm_lnd_final()
-    call juelm_hist_final()
-    call check(juelm_finish(), 'finish')
-  end subroutine juelm_lnd_final
+  subroutine juliaelm_lnd_final()
+    call juliaelm_hist_final()
+    call check(juliaelm_finish(), 'finish')
+  end subroutine juliaelm_lnd_final
 
   !-----------------------------------------------------------------------
   subroutine check(status, what)
     integer         , intent(in) :: status
     character(len=*), intent(in) :: what
-    if (status /= 0) call shr_sys_abort('JuELM: Julia failed in '//what// &
+    if (status /= 0) call shr_sys_abort('JuliaELM: Julia failed in '//what// &
          '; its backtrace is in the e3sm log')
   end subroutine check
 
@@ -280,7 +280,7 @@ contains
 
     land = pack([(i, i = 1, ni*nj)], mask_g > 0.5_r8)
     ncell_all = size(land)
-    if (npes > ncell_all) call shr_sys_abort('JuELM: more ranks than land cells')
+    if (npes > ncell_all) call shr_sys_abort('JuliaELM: more ranks than land cells')
 
     owner = [(mod(i-1, npes), i = 1, ncell_all)]
     cells = pack(land, owner == iam)
@@ -337,9 +337,9 @@ contains
     subroutine check_pio(error, what)
       integer         , intent(in) :: error
       character(len=*), intent(in) :: what
-      if (error /= PIO_NOERR) call shr_sys_abort('JuELM: cannot read '//what//' of '//trim(path))
+      if (error /= PIO_NOERR) call shr_sys_abort('JuliaELM: cannot read '//what//' of '//trim(path))
     end subroutine check_pio
 
   end subroutine read_domain
 
-end module juelmMod
+end module juliaelmMod

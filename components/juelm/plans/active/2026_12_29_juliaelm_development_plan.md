@@ -1,6 +1,6 @@
-# JuELM development plan (2026-12-29; decisions D1-D8 in ../STATUS.md)
+# JuliaELM development plan (2026-12-29; decisions D1-D8 in ../STATUS.md)
 
-JuELM: a Julia port of ELM satellite-phenology (SP) physics, coupled to E3SM as a third
+JuliaELM: a Julia port of ELM satellite-phenology (SP) physics, coupled to E3SM as a third
 alternate LND component beside kELM (C++/Kokkos) and jELM (Python/JAX).
 
 The tracker is `../STATUS.md` (kELM's convention: one active plan, one status file rewritten
@@ -26,11 +26,11 @@ message).
 
 ## 2. Name
 
-Decided (D1): **`juelm`** in lowercase, **`JuELM`** when capitalized.
-- Lowercase: the component (`COMP_LND=juelm`, `components/juelm`), the namelist group
-  `juelm_inparm`, file names (`juelmMod.F90`, `juelm.h`, `juelm_mod.F90`), case variables
-  (`JUELM_JULIA` is upper case as CIME requires), compsets `I1850JUELM` and `IJUELM`.
-- Capitalized: the Julia package `JuELM` (repo `JuELM`, `using JuELM`), and prose.
+Decided (D1): **`juliaelm`** in lowercase, **`JuliaELM`** when capitalized (`juelm` and `JuELM` until 2027-01-01).
+- Lowercase: the component (`COMP_LND=juliaelm`, `components/juelm`), the namelist group
+  `juliaelm_inparm`, file names (`juliaelmMod.F90`, `juliaelm.h`, `juliaelm_mod.F90`), case variables
+  (`JULIAELM_JULIA` is upper case as CIME requires), compsets `I1850JULIAELM` and `IJULIAELM`.
+- Capitalized: the Julia package `JuliaELM` (repo `juliaELM`, `using JuliaELM`), and prose.
 - Julia's registry guidelines discourage a "Ju" prefix; that matters only if the package is
   ever registered publicly.
 
@@ -39,8 +39,8 @@ Decided (D1): **`juelm`** in lowercase, **`JuELM`** when capitalized.
 | What | Where |
 |---|---|
 | E3SM branch | `bishtgautam/lnd/juelm` at `a899004464` (**created**, ref only, not checked out) |
-| E3SM checkout for JuELM | `juELM-scratch/e3sm-juelm` (D2), a separate clone on the Lacie drive, as jELM did (`e3sm-jelm` is 1.7 GB). The kelm-crops tree stays untouched. |
-| Julia library repo | GitHub `git@github.com:bishtgautam/JuELM.git` (private, exists, empty). Working clone `juELM-scratch/JuELM` during J0–J1; from J1.2 on it is also the submodule `components/juelm/external_models/JuELM` of `e3sm-juelm`. The `.gitmodules` URL stays SSH, as for kELM; Perlmutter needs an SSH key or token for the private repo. |
+| E3SM checkout for JuliaELM | `juELM-scratch/e3sm-juelm` (D2), a separate clone on the Lacie drive, as jELM did (`e3sm-jelm` is 1.7 GB). The kelm-crops tree stays untouched. |
+| Julia library repo | GitHub `git@github.com:bishtgautam/JuELM.git` (private, exists, empty). Working clone `juELM-scratch/JuELM` during J0–J1; from J1.2 on it is also the submodule `components/juelm/external_models/juliaELM` of `e3sm-juelm`. The `.gitmodules` URL stays SSH, as for kELM; Perlmutter needs an SSH key or token for the private repo. |
 | Cases, EXEROOT, RUNDIR | `/Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch/cases/<case>/{bld,run}` |
 | Julia depot | `JULIA_DEPOT_PATH=juELM-scratch/julia-depot` (D8). `~/.julia` is already 7.9 GB on a 98%-full disk. |
 | Reference data (reused) | `jELM-scratch/cases/*.a899004464.baseline` (h1 half-hourly, h0, restarts), `jELM-scratch/windows/*/*.elmdiag.bin` (2-day kernel records), `jELM-scratch/coupler_reference/`, `jELM-scratch/inputs/` |
@@ -53,26 +53,26 @@ unit in the scope, with documented quirks (`jELM .../docs/potential-elm-bugs.md`
 ## 4. Architecture
 
 ```
-E3SM (Fortran)                                  JuELM (submodule)
-components/juelm/                               include/juelm.h        C API (kELM-style)
-  cime_config/  buildnml, buildlib_cmake,       include/juelm_mod.F90  Fortran bindings (iso_c_binding)
-                config_component.xml,           csrc/juelm_embed.c     starts libjulia, gets entry points
-                config_compsets.xml, ...        src/JuELM.jl           the package
+E3SM (Fortran)                                  JuliaELM (submodule)
+components/juelm/                               include/juliaelm.h        C API (kELM-style)
+  cime_config/  buildnml, buildlib_cmake,       include/juliaelm_mod.F90  Fortran bindings (iso_c_binding)
+                config_component.xml,           csrc/juliaelm_embed.c     starts libjulia, gets entry points
+                config_compsets.xml, ...        src/JuliaELM.jl           the package
   src/cpl/lnd_comp_mct.F90   MCT, gsMap,          src/api.jl           @cfunction entry points
                               import/export       src/{biogeophys,biogeochem,main,data_types,io}/
-  src/main/juelmMod.F90      namelist, domain,  driver/run_site.jl     Julia standalone driver
+  src/main/juliaelmMod.F90      namelist, domain,  driver/run_site.jl     Julia standalone driver
                               decomposition,    driver/driver_f.F90    Fortran standalone driver (tests the wrappers)
                               PIO restart/history test/                unit + replay tests vs elmdiag.bin
                     |
-                    +-- use juelm_mod --> juelm_embed.c --> libjulia --> JuELM
+                    +-- use juliaelm_mod --> juliaelm_embed.c --> libjulia --> JuliaELM
 ```
 
 Design decisions, each with a recommendation (D-numbers are the open questions in STATUS):
 
-- **D6 Embedding.** Start with libjulia embedding: `jl_init` once per rank, `using JuELM`, then
+- **D6 Embedding.** Start with libjulia embedding: `jl_init` once per rank, `using JuliaELM`, then
   fetch a table of `@cfunction` pointers so that every later call is a direct C call with no
   `jl_call` boxing. Arrays go across without copies (`unsafe_wrap` over Fortran memory, Float64,
-  column-major). The same `juelm.h` can later be backed by a PackageCompiler/`juliac` shared
+  column-major). The same `juliaelm.h` can later be backed by a PackageCompiler/`juliac` shared
   library (J10/J11) without changing the Fortran side. A custom sysimage removes most of the JIT
   time to the first step.
 - **D7 Fortran/Julia split.** Revised 2026-12-30 (owner): **as kELM**. Fortran owns the namelist,
@@ -84,21 +84,21 @@ Design decisions, each with a recommendation (D-numbers are the open questions i
   Fortran path), moved into a package extension so e3sm.exe does not load NetCDF/HDF5 jlls.
   (Until J9b–J9d: the thin-Fortran jELM pattern, Julia reading per rank with NCDatasets and
   writing restart/history on rank 1.)
-- **Runtime guards** in `juelm_embed.c`, as in `jelm_python.c`:
+- **Runtime guards** in `juliaelm_embed.c`, as in `jelm_python.c`:
   - hold and restore floating-point exceptions around each call, since debug E3SM builds trap FPEs;
   - set `JULIA_NUM_THREADS=1` by default;
   - make every call from the main thread;
   - catch Julia exceptions, print the backtrace, and return a nonzero code so Fortran calls `shr_sys_abort`.
-- **CIME.** New case variable `JUELM_JULIA`, the path to the `julia` binary, like `JELM_PYTHON`.
+- **CIME.** New case variable `JULIAELM_JULIA`, the path to the `julia` binary, like `JELM_PYTHON`.
   - `buildlib_cmake` asks that `julia` for its include directory, `libjulia` and the package
-    environment, then writes `juelm_julia.cmake`.
-  - `build_model.cmake` adds the includes, the link and an rpath for `juelm`.
-  - Namelist `juelm_path` points at another checkout of the library without a rebuild, as `jelm_path` does.
+    environment, then writes `juliaelm_julia.cmake`.
+  - `build_model.cmake` adds the includes, the link and an rpath for `juliaelm`.
+  - Namelist `juliaelm_path` points at another checkout of the library without a rebuild, as `jelm_path` does.
 - **Registration outside the component** (from the kELM/jELM diffs):
   - `cime_config/config_files.xml`: `COMP_ROOT_DIR_LND`, `COMPSETS_SPEC_FILE`, `PES_SPEC_FILE`
   - `cime_config/config_archive.xml`
   - the `LND = [...]` line in `cime_config/allactive/config_compsets.xml`
-  - the four `_DATM.*_ELM` regexes in both `config_component_e3sm.xml` files. `_JUELM` does not
+  - the four `_DATM.*_ELM` regexes in both `config_component_e3sm.xml` files. `_JULIAELM` does not
     match `_ELM`; use `_(JU)?ELM`.
   - the `.gitmodules` entry.
 - **Julia code style.**
@@ -120,30 +120,30 @@ are what make a step "done".
 1. Clone `e3sm-juelm` on Lacie, check out `bishtgautam/lnd/juelm`, and update the submodules
    (reuse objects from the existing clones with `--reference` to save space).
 2. Move the Julia depot to Lacie. Pin Julia 1.12.x in `Project.toml` `[compat]` and commit the Manifest.
-3. Create the `JuELM` skeleton:
+3. Create the `JuliaELM` skeleton:
    - Project.toml with NCDatasets as the only dependency for now (plus Test);
    - CI-free local test runner;
    - README;
    - a CLAUDE.md for the library.
 4. Add `juELM-scratch/README.md` and a `scripts/` folder (the jELM-scratch layout).
 
-Exit: an empty package loads (`julia --project -e 'using JuELM'`), and the clone builds an
+Exit: an empty package loads (`julia --project -e 'using JuliaELM'`), and the clone builds an
 ELM `I1850ELM` 1x1_brazil case on Lacie (a toolchain sanity check).
 
 ### J1 Embedding spike, and a do-nothing coupled component (de-risk before any physics)
-1. Add `juelm.h`, `juelm_embed.c` and `juelm_mod.F90` with `juelm_init/run/final` that only
+1. Add `juliaelm.h`, `juliaelm_embed.c` and `juliaelm_mod.F90` with `juliaelm_init/run/final` that only
    echo array sums. Build a standalone Fortran+MPI test program. Measure on 1 and 4 ranks:
    - start-up and first-call latency;
    - FPE trapping on and off;
    - Julia's signal handling under Open MPI (`--handle-signals`).
 2. Add the `components/juelm` skeleton, copied from jELM:
-   - `cime_config/*`, `lnd_comp_mct.F90`, `juelmMod.F90`, `juelm_cpl_indices.F90`;
+   - `cime_config/*`, `lnd_comp_mct.F90`, `juliaelmMod.F90`, `juliaelm_cpl_indices.F90`;
    - export zero or constant fluxes;
-   - compsets `I1850JUELM` and `IJUELM`;
+   - compsets `I1850JULIAELM` and `IJULIAELM`;
    - the registration edits listed in section 4.
-3. Add `cime/scripts/brazil_juelm.sh`, modelled on `brazil_jelm.sh`, with case, build and run on Lacie.
+3. Add `cime/scripts/brazil_juliaelm.sh`, modelled on `brazil_jelm.sh`, with case, build and run on Lacie.
 
-Exit: a 1x1_brazil I1850JUELM case builds and runs 5 days to `SUCCESSFUL TERMINATION`, on 1
+Exit: a 1x1_brazil I1850JULIAELM case builds and runs 5 days to `SUCCESSFUL TERMINATION`, on 1
 rank, and a multi-cell grid on 4 ranks. Latency numbers recorded.
 
 ### J2 Infrastructure in Julia (standalone first)
@@ -179,11 +179,11 @@ Exit: every replayed kernel output within 1e-12 relative (or documented round-of
   3x the rms of ELM against perturbed ELM).
 
 ### J4 Couple the vegetated land unit into E3SM
-- `juelmMod.F90`: namelist, decomposition, finidat.
+- `juliaelmMod.F90`: namelist, decomposition, finidat.
 - MCT import/export with ELM's `lnd_import`/`lnd_export` signs and units.
 - PIO restart (flat per-cell arrays from Julia, as jELM does).
 - History through Julia or PIO (decide in J4; jELM writes it from Fortran).
-- `juelm_path`.
+- `juliaelm_path`.
 
 Exit:
 - 1x1_brazil and wrussia 5 days against `coupler_reference` (every l2x field, every step);
@@ -234,7 +234,7 @@ D7 revised: the Fortran wrappers read the input files, the library only receives
    urban, lake, TOP and fineTOP fields (`HORIZON_ANGLE_DEG` with its sector dimension). No rank
    reads a global array (today every rank reads all of PCT_URBAN/PCT_LAKE/PCT_GLACIER).
 2. The C API takes the per-rank arrays: one flat Float64 buffer per variable with its shape
-   (cell, then layer/PFT/sector/...), by name, before `juelm_init`.
+   (cell, then layer/PFT/sector/...), by name, before `juliaelm_init`.
 3. Julia builds `CellSurface`, urban and lake properties from arrays in memory. The NCDatasets
    readers become a source of the same arrays for the standalone driver and the tests.
 4. The same for the plant parameter file and the SNICAR tables (read once, broadcast), as
@@ -264,10 +264,10 @@ Done after J9, so the year comparison covers dust too.
 - Validation: hourly and monthly tapes against ELM's h0 at the eight single cells and
   nhcell_mixed; written on 1, 3 and 7 ranks identical; restart in mid-month gives the same
   monthly mean.
-- The three-way comparison ELM / kELM-v1.0 / JuELM over a year at the eight cells
+- The three-way comparison ELM / kELM-v1.0 / JuliaELM over a year at the eight cells
   (`jELM-scratch/compare/elm_kelm_jelm_year.md` method, `compare_three.py`).
 
-Exit: JuELM covers kelm-v1.0 SP on the laptop, with kELM's I/O design and its history output.
+Exit: JuliaELM covers kelm-v1.0 SP on the laptop, with kELM's I/O design and its history output.
 
 ### J10 Laptop performance
 - Sysimage or a compiled library.

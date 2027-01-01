@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Where JuELM parts from ELM on the runs of run_cells.sh, next to each model's own spread.
+"""Where JuliaELM parts from ELM on the runs of run_cells.sh, next to each model's own spread.
 
-  compare_cells.py <name> [--cell <n>] [--fields A,B,...] [--ref elm] [--test juelm] [--tag T]
+  compare_cells.py <name> [--cell <n>] [--fields A,B,...] [--ref elm] [--test juliaelm] [--tag T]
 
-Without --cell: for each field the relative rms of the mean over the run, of JuELM against
+Without --cell: for each field the relative rms of the mean over the run, of JuliaELM against
 ELM and of each model's perturbed members (surfdata.<name>.p*) against itself, and the
 cell with the largest difference. With --cell: that cell's fields in the order in which
 they first differ by more than 1e-9 and by more than 1e-6 of their largest value.
@@ -20,7 +20,7 @@ p.add_argument("name")
 p.add_argument("--cell", type=int)
 p.add_argument("--fields")
 p.add_argument("--ref", default="elm")
-p.add_argument("--test", default="juelm")
+p.add_argument("--test", default="juliaelm")
 p.add_argument("--tag", default="")
 a = p.parse_args()
 RUNS = os.environ.get("CELLS", os.environ["PSCRATCH"] + "/juelm/cells") + "/runs/"
@@ -53,7 +53,7 @@ nt = min(len(ref["nstep"]), len(tst["nstep"]))
 assert np.allclose(ref["nstep"][:nt], tst["nstep"][:nt]), (ref["nstep"][:4], tst["nstep"][:4])
 
 if a.cell is None:
-    pairs = [("juelm-elm", ref, tst)]
+    pairs = [("juliaelm-elm", ref, tst)]
     for m, base in ((a.ref, ref), (a.test, tst)):
         for q in sorted(glob.glob(f"{RUNS}{a.name}.{m}.p?{tag}")):
             x = load(os.path.basename(q))
@@ -88,4 +88,4 @@ else:
             rows.append((first, k, int(d[s].argmax()), x[s, d[s].argmax()], y[s, d[s].argmax()], d.max()))
     print(f"{a.name} cell {c} ({ref['lon'][c]:.2f},{ref['lat'][c]:.2f}): steps where the difference passes 1e-9, 1e-6, 1e-4 of the field's size")
     for f, k, l, x, y, m in sorted(rows)[:70]:
-        print(f"{k:14s}" + "".join(f"{v if v < 10**9 else '-':>7}" for v in f) + f"  level {l:2d}  elm {x: .10e} juelm {y: .10e}  max {m:.1e}")
+        print(f"{k:14s}" + "".join(f"{v if v < 10**9 else '-':>7}" for v in f) + f"  level {l:2d}  elm {x: .10e} juliaelm {y: .10e}  max {m:.1e}")

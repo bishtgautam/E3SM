@@ -4,8 +4,8 @@
 
   <entry id="fatmlndfrc">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Land domain file. Set by LND_DOMAIN_PATH and LND_DOMAIN_FILE.</desc>
     <values><value>$LND_DOMAIN_PATH/$LND_DOMAIN_FILE</value></values>
@@ -13,10 +13,10 @@
 
   <entry id="fsurdat">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <input_pathname>abs</input_pathname>
-    <desc>ELM surface data on the land grid. For other grids set it in user_nl_juelm.</desc>
+    <desc>ELM surface data on the land grid. For other grids set it in user_nl_juliaelm.</desc>
     <values>
       <value lnd_grid="1x1_brazil">lnd/clm2/surfdata_map/surfdata_1x1_brazil_simyr1850_c140610.nc</value>
       <value lnd_grid="0.9x1.25">lnd/clm2/surfdata_map/surfdata_0.9x1.25_simyr1850_c180306.nc</value>
@@ -26,8 +26,8 @@
 
   <entry id="paramfile">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>ELM plant and soil parameters (the file of ELM's SP compsets).</desc>
     <values><value>lnd/clm2/paramdata/clm_params_c180301.nc</value></values>
@@ -35,8 +35,8 @@
 
   <entry id="fsnowoptics">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Optical properties of snow and aerosols (SNICAR).</desc>
     <values><value>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</value></values>
@@ -44,8 +44,8 @@
 
   <entry id="fsnowaging">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Growth of snow grains (SNICAR).</desc>
     <values><value>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</value></values>
@@ -53,16 +53,16 @@
 
   <entry id="co2_ppmv">
     <type>real</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Atmospheric CO2 [ppmv].</desc>
     <values><value>$CCSM_CO2_PPMV</value></values>
   </entry>
 
   <entry id="hist_nsteps">
     <type>integer</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Steps between records of the h1 tape (each land cell's subgrid values after a step) if
     hist_monthly is .false.; 0 for none.</desc>
     <values><value>48</value></values>
@@ -70,33 +70,33 @@
 
   <entry id="hist_monthly">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>One h1 record at the start of each month in place of one every hist_nsteps.</desc>
     <values><value>.false.</value></values>
   </entry>
 
   <entry id="hist_fincl1">
     <type>char*64(200)</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Fields of the h0 tape (cell means, as ELM's tape 1) besides the default ones, which are all
-    JuELM computes unless hist_empty_htapes is .true.</desc>
+    JuliaELM computes unless hist_empty_htapes is .true.</desc>
     <values><value>''</value></values>
   </entry>
 
   <entry id="hist_empty_htapes">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>The h0 tape has only the fields of hist_fincl1 (none: no h0 tape).</desc>
     <values><value>.false.</value></values>
   </entry>
 
   <entry id="hist_nhtfrq">
     <type>integer</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Interval of the h0 means, as ELM's: 0 a month, a negative number that many hours, a positive
     number that many steps.</desc>
     <values><value>0</value></values>
@@ -104,16 +104,16 @@
 
   <entry id="hist_mfilt">
     <type>integer</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Records of the h0 tape per file.</desc>
     <values><value>1</value></values>
   </entry>
 
   <entry id="use_top_solar_rad">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Light among the mountains within a grid cell (ELM's TOP). Needs SKY_VIEW, TERRAIN_CONFIG,
     SINSL_COSAS and SINSL_SINAS in fsurdat.</desc>
     <values><value>.false.</value></values>
@@ -121,8 +121,8 @@
 
   <entry id="use_finetop_rad">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Light on the sloping terrain of a grid cell (ELM's fineTOP), not with use_top_solar_rad. Needs
     SLOPE_DEG, ASPECT_DEG, SKY_VIEW_FACTOR, TERRAIN_CONFIG_FACTOR and HORIZON_ANGLE_DEG in fsurdat.</desc>
     <values><value>.false.</value></values>
@@ -130,8 +130,8 @@
 
   <entry id="use_soil_freezing_fix">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Limit the freezing of a soil layer by the unfrozen water at the temperature the layer reaches, not
     at the one before the heat of fusion warms it. The ELM option of the same name.</desc>
     <values><value>.false.</value></values>
@@ -139,8 +139,8 @@
 
   <entry id="use_lake_snow_sublimation_fix">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Leave no snow on a lake when snow without layers sublimates completely. The ELM option of the
     same name.</desc>
     <values><value>.false.</value></values>
@@ -148,8 +148,8 @@
 
   <entry id="use_frost_dew_roundoff_fix">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Count condensation on snow as frost only if the ground is more than 1e-9 K below freezing, so that
     roundoff does not decide at the freezing point. The ELM option of the same name.</desc>
     <values><value>.false.</value></values>
@@ -157,8 +157,8 @@
 
   <entry id="use_modified_infil">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Modified infiltration of soil columns: standing water lies on the saturated part of the soil first,
     where none drains. The ELM option of the same name.</desc>
     <values><value>.false.</value></values>
@@ -166,8 +166,8 @@
 
   <entry id="use_all_plant_types">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>Keep a patch for every plant type on each soil column, as ELM and kELM do, instead of only the types
     with a share of it. Changes no answer, only memory and time.</desc>
     <values><value>.false.</value></values>
@@ -175,37 +175,37 @@
 
   <entry id="finidat">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
     <desc>An ELM restart file as the initial state of a startup run (all landunits, and the file's leaves and light until the first albedo step); blank for a cold start. Not with TOP or fineTOP yet.</desc>
     <values><value></value></values>
   </entry>
 
   <entry id="use_gpu">
     <type>logical</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
-    <desc>Step the land on the node's GPUs, which its ranks share in turn. juelm_path must be a Julia project
-    with the package JuELMGPU (scripts/perlmutter/env_gpu.sh). No h1 tape, TOP or fineTOP.</desc>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
+    <desc>Step the land on the node's GPUs, which its ranks share in turn. juliaelm_path must be a Julia project
+    with the package JuliaELMGPU (scripts/perlmutter/env_gpu.sh). No h1 tape, TOP or fineTOP.</desc>
     <values><value>.false.</value></values>
   </entry>
 
-  <entry id="juelm_path">
+  <entry id="juliaelm_path">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
-    <desc>Folder of the JuELM package (its Project.toml) that the run loads. Point it at
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
+    <desc>Folder of the JuliaELM package (its Project.toml) that the run loads. Point it at
       another checkout to run other Julia code without rebuilding e3sm.exe; that
       checkout's packages must be installed in the depot.</desc>
-    <values><value>$SRCROOT/components/juelm/external_models/JuELM</value></values>
+    <values><value>$SRCROOT/components/juelm/external_models/juliaELM</value></values>
   </entry>
 
-  <entry id="juelm_depot">
+  <entry id="juliaelm_depot">
     <type>char</type>
-    <category>juelm</category>
-    <group>juelm_inparm</group>
-    <desc>JULIA_DEPOT_PATH of the run. Set by JUELM_DEPOT; blank keeps the environment's.</desc>
-    <values><value>$JUELM_DEPOT</value></values>
+    <category>juliaelm</category>
+    <group>juliaelm_inparm</group>
+    <desc>JULIA_DEPOT_PATH of the run. Set by JULIAELM_DEPOT; blank keeps the environment's.</desc>
+    <values><value>$JULIAELM_DEPOT</value></values>
   </entry>
 
 </entry_id>

@@ -1,35 +1,35 @@
-module juelmHistMod
+module juliaelmHistMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! JuELM's history files, written with PIO across ranks, as kELM's kelmHistMod does:
-  ! the library computes and averages the values (juelm_pack), each rank writes its own
+  ! JuliaELM's history files, written with PIO across ranks, as kELM's kelmHistMod does:
+  ! the library computes and averages the values (juliaelm_pack), each rank writes its own
   ! cells (pio_write_darray), and the library never opens a file.
   !
-  ! h0, ELM's tape 1: the cell means of the fields juelm_names('h0') lists (the
+  ! h0, ELM's tape 1: the cell means of the fields juliaelm_names('h0') lists (the
   ! namelist's hist_fincl1 and hist_empty_htapes choose them, as in ELM), averaged over
   ! each interval: a month (hist_nhtfrq = 0), -hist_nhtfrq hours (< 0) or hist_nhtfrq
   ! steps (> 0); hist_mfilt records per file. As ELM's histFileMod: on the whole grid
   ! (lndgrid when it is one row, else lon and lat), fill value 1e36 off land and where a
   ! cell holds no value, time in days since the start date, a record of step 0 alone on a
-  ! tape that is not monthly, and files named <case>.juelm.h0.<date>.nc after the month
+  ! tape that is not monthly, and files named <case>.juliaelm.h0.<date>.nc after the month
   ! of their first record (monthly) or the end of their first record.
   !
-  ! h1: JuELM's tape of each land cell's subgrid values after a step (every hist_nsteps
-  ! steps, or at the start of each month with hist_monthly), the file JuELM's own
+  ! h1: JuliaELM's tape of each land cell's subgrid values after a step (every hist_nsteps
+  ! steps, or at the start of each month with hist_monthly), the file JuliaELM's own
   ! add_history writes for hosts without PIO: cell, lat, lon and the plant types and
-  ! weights of the patches, then each variable of juelm_names('history') by its values
-  ! (juelm_names('history_dims')), cell and time.
+  ! weights of the patches, then each variable of juliaelm_names('history') by its values
+  ! (juliaelm_names('history_dims')), cell and time.
   !
-  ! The running sums of h0 are part of JuELM's restart; a continued run opens new files.
+  ! The running sums of h0 are part of JuliaELM's restart; a continued run opens new files.
   !-----------------------------------------------------------------------
 
   use shr_kind_mod  , only : r8 => shr_kind_r8, CL => shr_kind_CL
   use shr_sys_mod   , only : shr_sys_abort
   use shr_const_mod , only : SHR_CONST_REARTH
   use iso_c_binding , only : c_null_char
-  use juelm_mod     , only : juelm_pack
-  use juelmDecompMod, only : iosys, iotype, ioformat, ncell_file, iod, cell_iodesc, CELL_FIRST, &
+  use juliaelm_mod     , only : juliaelm_pack
+  use juliaelmDecompMod, only : iosys, iotype, ioformat, ncell_file, iod, cell_iodesc, CELL_FIRST, &
                              VALUE_FIRST, library_names, library_sizes, check_pio
   use pio
 
@@ -37,7 +37,7 @@ module juelmHistMod
   save
   private
 
-  public :: juelm_hist_init, juelm_hist_step, juelm_hist_final
+  public :: juliaelm_hist_init, juliaelm_hist_step, juliaelm_hist_final
 
   real(r8), parameter :: FILL = 1.0e36_r8
   integer , parameter :: CUMDAYS(12) = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
@@ -80,10 +80,10 @@ module juelmHistMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine juelm_hist_init(case, step_seconds, start_ymd, hist_nhtfrq, hist_mfilt, hist_nsteps, &
+  subroutine juliaelm_hist_init(case, step_seconds, start_ymd, hist_nhtfrq, hist_mfilt, hist_nsteps, &
        hist_monthly, grid_ni, grid_nj, lon, lat, area, frac, mask, my_cells, patches)
     !
-    ! After juelm_build. lon, lat, area (radians^2), frac and mask: of the whole grid;
+    ! After juliaelm_build. lon, lat, area (radians^2), frac and mask: of the whole grid;
     ! my_cells: this rank's land cells in it; patches: the most patches of a cell.
     !
     character(len=*), intent(in) :: case
@@ -112,9 +112,9 @@ contains
     area_g = area
     frac_g = frac
     mask_g = mask
-    if (mfilt < 1) call shr_sys_abort('JuELM: hist_mfilt must be at least 1')
+    if (mfilt < 1) call shr_sys_abort('JuliaELM: hist_mfilt must be at least 1')
     if (nhtfrq < 0) then
-       if (mod(-nhtfrq*3600, dtime) /= 0) call shr_sys_abort('JuELM: -hist_nhtfrq hours must be whole steps')
+       if (mod(-nhtfrq*3600, dtime) /= 0) call shr_sys_abort('JuliaELM: -hist_nhtfrq hours must be whole steps')
     end if
 
     call split(library_names('h0'), f_name)
@@ -123,14 +123,14 @@ contains
     call split_long(library_names('h0_long_names'), f_long)
     call library_sizes('h0', size(f_name), f_nlev)
     if (size(f_level) /= size(f_name) .or. size(f_units) /= size(f_name) .or. size(f_long) /= size(f_name)) &
-         call shr_sys_abort('JuELM: the library describes its h0 fields inconsistently')
+         call shr_sys_abort('JuliaELM: the library describes its h0 fields inconsistently')
     nlevdim = 1
     levdim_name(1) = '-'
     levdim_n(1) = 1
     do k = 1, size(f_name)
        if (levdim(f_level(k), f_nlev(k)) == 0) then
           nlevdim = nlevdim + 1
-          if (nlevdim > size(levdim_name)) call shr_sys_abort('JuELM: too many h0 level dimensions')
+          if (nlevdim > size(levdim_name)) call shr_sys_abort('JuliaELM: too many h0 level dimensions')
           levdim_name(nlevdim) = f_level(k)
           levdim_n(nlevdim) = f_nlev(k)
        end if
@@ -145,10 +145,10 @@ contains
     call split(library_names('history_dims'), v_dim)
     call library_sizes('history', size(v_name), v_size)
 
-  end subroutine juelm_hist_init
+  end subroutine juliaelm_hist_init
 
   !-----------------------------------------------------------------------
-  subroutine juelm_hist_step(nstep, ymd, tod)
+  subroutine juliaelm_hist_step(nstep, ymd, tod)
     !
     ! After each step, which ends at date ymd and second tod.
     !
@@ -174,15 +174,15 @@ contains
     end if
     if (due) call write_h1(nstep, ymd, tod)
 
-  end subroutine juelm_hist_step
+  end subroutine juliaelm_hist_step
 
   !-----------------------------------------------------------------------
-  subroutine juelm_hist_final()
+  subroutine juliaelm_hist_final()
     if (h0%open) call pio_closefile(h0%file)
     if (h1%open) call pio_closefile(h1%file)
     h0%open = .false.
     h1%open = .false.
-  end subroutine juelm_hist_final
+  end subroutine juliaelm_hist_final
 
   !-----------------------------------------------------------------------
   subroutine write_h0(nstep, ymd, tod)
@@ -194,8 +194,8 @@ contains
 
     ncell = size(cells)
     allocate(data(sum(f_nlev), ncell))
-    if (juelm_pack('h0'//c_null_char, data, size(data)) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in pack h0; its backtrace is in the e3sm log')
+    if (juliaelm_pack('h0'//c_null_char, data, size(data)) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in pack h0; its backtrace is in the e3sm log')
 
     t1 = days_of(ymd, tod)
     if (nstep == 0) then
@@ -251,13 +251,13 @@ contains
     else
        write(date,'(i4.4,2("-",i2.2),"-",i5.5)') ymd/10000, mod(ymd/100, 100), mod(ymd, 100), tod
     end if
-    h0%path = trim(case_name)//'.juelm.h0.'//trim(date)//'.nc'
+    h0%path = trim(case_name)//'.juliaelm.h0.'//trim(date)//'.nc'
     h0%nrec = 0
     associate (f => h0%file, p => h0%path)
       call check_pio(pio_createfile(iosys, f, iotype, trim(p), ior(PIO_CLOBBER, ioformat)), p, 'create')
-      call check_pio(pio_put_att(f, PIO_GLOBAL, 'source', 'JuELM'), p, 'source')
+      call check_pio(pio_put_att(f, PIO_GLOBAL, 'source', 'JuliaELM'), p, 'source')
       call check_pio(pio_put_att(f, PIO_GLOBAL, 'case_id', trim(case_name)), p, 'case_id')
-      call check_pio(pio_put_att(f, PIO_GLOBAL, 'title', 'JuELM history file: cell means'), p, 'title')
+      call check_pio(pio_put_att(f, PIO_GLOBAL, 'title', 'JuliaELM history file: cell means'), p, 'title')
       if (nj == 1) then
          ngriddim = 1
          call check_pio(pio_def_dim(f, 'lndgrid', ni, grid(1)), p, 'lndgrid')
@@ -336,8 +336,8 @@ contains
 
     ncell = size(cells)
     allocate(data(sum(v_size), ncell))
-    if (juelm_pack('history'//c_null_char, data, size(data)) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in pack history; its backtrace is in the e3sm log')
+    if (juliaelm_pack('history'//c_null_char, data, size(data)) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in pack history; its backtrace is in the e3sm log')
     if (.not. h1%open) call open_h1(ymd, tod)
     h1%nrec = h1%nrec + 1
     call put_time(h1, nstep, ymd, tod)
@@ -370,14 +370,14 @@ contains
     character(len=64) :: dim_name(16)
 
     allocate(patches(2*npatch, size(cells)))
-    if (juelm_pack('patches'//c_null_char, patches, size(patches)) /= 0) &
-         call shr_sys_abort('JuELM: Julia failed in pack patches; its backtrace is in the e3sm log')
+    if (juliaelm_pack('patches'//c_null_char, patches, size(patches)) /= 0) &
+         call shr_sys_abort('JuliaELM: Julia failed in pack patches; its backtrace is in the e3sm log')
     write(date,'(i4.4,2("-",i2.2),"-",i5.5)') ymd/10000, mod(ymd/100, 100), mod(ymd, 100), tod
-    h1%path = trim(case_name)//'.juelm.h1.'//trim(date)//'.nc'
+    h1%path = trim(case_name)//'.juliaelm.h1.'//trim(date)//'.nc'
     h1%nrec = 0
     associate (f => h1%file, p => h1%path)
       call check_pio(pio_createfile(iosys, f, iotype, trim(p), ior(PIO_CLOBBER, ioformat)), p, 'create')
-      call check_pio(pio_put_att(f, PIO_GLOBAL, 'source', 'JuELM'), p, 'source')
+      call check_pio(pio_put_att(f, PIO_GLOBAL, 'source', 'JuliaELM'), p, 'source')
       call check_pio(pio_put_att(f, PIO_GLOBAL, 'case', trim(case_name)), p, 'case')
       call check_pio(pio_def_dim(f, 'cell', ncell_file, cell_dim), p, 'cell')
       call check_pio(pio_def_dim(f, 'time', PIO_UNLIMITED, time_dim), p, 'time')
@@ -412,7 +412,7 @@ contains
          d = findloc(dim_name(1:ndim), v_dim(v), 1)
          if (d == 0) then
             ndim = ndim + 1
-            if (ndim > size(dims)) call shr_sys_abort('JuELM: too many h1 dimensions')
+            if (ndim > size(dims)) call shr_sys_abort('JuliaELM: too many h1 dimensions')
             d = ndim
             dim_name(d) = v_dim(v)
             call check_pio(pio_def_dim(f, trim(v_dim(v)), v_size(v), dims(d)), p, v_dim(v))
@@ -552,7 +552,7 @@ contains
     integer         , intent(in) :: n
     do levdim = 1, nlevdim
        if (trim(levdim_name(levdim)) == trim(name)) then
-          if (levdim_n(levdim) /= n) call shr_sys_abort('JuELM: h0 level dimension '//trim(name)// &
+          if (levdim_n(levdim) /= n) call shr_sys_abort('JuliaELM: h0 level dimension '//trim(name)// &
                ' with two sizes')
           return
        end if
@@ -634,4 +634,4 @@ contains
     end do
   end subroutine split_long
 
-end module juelmHistMod
+end module juliaelmHistMod

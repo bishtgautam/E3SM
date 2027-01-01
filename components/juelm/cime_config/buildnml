@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-"""Namelist creator for JuELM (component juelm): writes lnd_in, group juelm_inparm."""
+"""Namelist creator for JuliaELM (component juliaelm): writes lnd_in, group juliaelm_inparm."""
 
 import os, sys
 
@@ -18,34 +18,34 @@ logger = logging.getLogger(__name__)
 ###############################################################################
 def buildnml(case, caseroot, compname):
 ###############################################################################
-    expect(compname == "juelm", compname)
+    expect(compname == "juliaelm", compname)
     interface = case.get_value("COMP_INTERFACE")
     expect(interface == "mct",
-           "COMP_INTERFACE is {}, but JuELM only has an MCT layer. "
+           "COMP_INTERFACE is {}, but JuliaELM only has an MCT layer. "
            "Use create_newcase --driver mct".format(interface))
-    expect(case.get_value("NINST_LND") == 1, "JuELM supports a single instance")
-    expect(case.get_value("RUN_TYPE") != "hybrid", "JuELM cannot start from an ELM restart")
+    expect(case.get_value("NINST_LND") == 1, "JuliaELM supports a single instance")
+    expect(case.get_value("RUN_TYPE") != "hybrid", "JuliaELM cannot start from an ELM restart")
     expect(case.get_value("LND_NCPL") == case.get_value("ATM_NCPL"),
-           "JuELM needs LND_NCPL equal to ATM_NCPL")
+           "JuliaELM needs LND_NCPL equal to ATM_NCPL")
 
-    confdir = os.path.join(caseroot, "Buildconf", "juelmconf")
+    confdir = os.path.join(caseroot, "Buildconf", "juliaelmconf")
     if not os.path.isdir(confdir):
         os.makedirs(confdir)
 
     infile = os.path.join(confdir, "namelist_infile")
-    create_namelist_infile(case, os.path.join(caseroot, "user_nl_juelm"), infile)
+    create_namelist_infile(case, os.path.join(caseroot, "user_nl_juliaelm"), infile)
     here = os.path.join(case.get_value("SRCROOT"), "components", "juelm", "cime_config")
-    nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_juelm.xml")])
+    nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_juliaelm.xml")])
     nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID")})
     expect(nmlgen.get_value("fsurdat").strip("'\" "),
-           "no default fsurdat for LND_GRID={}; set fsurdat in user_nl_juelm"
+           "no default fsurdat for LND_GRID={}; set fsurdat in user_nl_juliaelm"
            .format(case.get_value("LND_GRID")))
 
-    data_list = os.path.join(caseroot, "Buildconf", "juelm.input_data_list")
+    data_list = os.path.join(caseroot, "Buildconf", "juliaelm.input_data_list")
     if os.path.exists(data_list):
         os.remove(data_list)
     lnd_in = os.path.join(confdir, "lnd_in")
-    nmlgen.write_output_file(lnd_in, data_list, groups=["juelm_inparm"])
+    nmlgen.write_output_file(lnd_in, data_list, groups=["juliaelm_inparm"])
 
     rundir = case.get_value("RUNDIR")
     if os.path.isdir(rundir):
@@ -56,7 +56,7 @@ def _main_func():
 ###############################################################################
     caseroot = parse_input(sys.argv)
     with Case(caseroot) as case:
-        buildnml(case, caseroot, "juelm")
+        buildnml(case, caseroot, "juliaelm")
 
 if __name__ == "__main__":
     _main_func()

@@ -7,13 +7,13 @@
   </help>
 
   <compset>
-    <alias>I1850JUELM</alias>
-    <lname>1850_DATM%QIA_JUELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
+    <alias>I1850JULIAELM</alias>
+    <lname>1850_DATM%QIA_JULIAELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
   <compset>
-    <alias>IJUELM</alias>
-    <lname>2000_DATM%QIA_JUELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
+    <alias>IJULIAELM</alias>
+    <lname>2000_DATM%QIA_JULIAELM_SICE_SOCN_SROF_SGLC_SWAV</lname>
   </compset>
 
 </compsets>
