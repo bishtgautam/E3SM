@@ -4,7 +4,7 @@ JuliaELM: a Julia port of ELM satellite-phenology (SP) physics, coupled to E3SM 
 alternate LND component beside kELM (C++/Kokkos) and jELM (Python/JAX).
 
 The tracker is `../STATUS.md` (kELM's convention: one active plan, one status file rewritten
-in place, durable facts in `components/juelm/CLAUDE.md`, a session's story in the commit
+in place, durable facts in `components/juliaelm/CLAUDE.md`, a session's story in the commit
 message).
 
 ---
@@ -27,10 +27,10 @@ message).
 ## 2. Name
 
 Decided (D1): **`juliaelm`** in lowercase, **`JuliaELM`** when capitalized (`juelm` and `JuELM` until 2027-01-01).
-- Lowercase: the component (`COMP_LND=juliaelm`, `components/juelm`), the namelist group
+- Lowercase: the component (`COMP_LND=juliaelm`, `components/juliaelm`), the namelist group
   `juliaelm_inparm`, file names (`juliaelmMod.F90`, `juliaelm.h`, `juliaelm_mod.F90`), case variables
   (`JULIAELM_JULIA` is upper case as CIME requires), compsets `I1850JULIAELM` and `IJULIAELM`.
-- Capitalized: the Julia package `JuliaELM` (repo `juliaELM`, `using JuliaELM`), and prose.
+- Capitalized: the Julia package `JuliaELM` (repo `JuliaELM`, `using JuliaELM`), and prose.
 - Julia's registry guidelines discourage a "Ju" prefix; that matters only if the package is
   ever registered publicly.
 
@@ -38,9 +38,9 @@ Decided (D1): **`juliaelm`** in lowercase, **`JuliaELM`** when capitalized (`jue
 
 | What | Where |
 |---|---|
-| E3SM branch | `bishtgautam/lnd/juelm` at `a899004464` (**created**, ref only, not checked out) |
+| E3SM branch | `bishtgautam/lnd/juliaelm` at `a899004464` (**created**, ref only, not checked out) |
 | E3SM checkout for JuliaELM | `juELM-scratch/e3sm-juelm` (D2), a separate clone on the Lacie drive, as jELM did (`e3sm-jelm` is 1.7 GB). The kelm-crops tree stays untouched. |
-| Julia library repo | GitHub `git@github.com:bishtgautam/JuELM.git` (private, exists, empty). Working clone `juELM-scratch/JuELM` during J0–J1; from J1.2 on it is also the submodule `components/juelm/external_models/juliaELM` of `e3sm-juelm`. The `.gitmodules` URL stays SSH, as for kELM; Perlmutter needs an SSH key or token for the private repo. |
+| Julia library repo | GitHub `git@github.com:bishtgautam/JuliaELM.git` (private, exists, empty). Working clone `juELM-scratch/JuELM` during J0–J1; from J1.2 on it is also the submodule `components/juliaelm/external_models/juliaELM` of `e3sm-juelm`. The `.gitmodules` URL stays SSH, as for kELM; Perlmutter needs an SSH key or token for the private repo. |
 | Cases, EXEROOT, RUNDIR | `/Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch/cases/<case>/{bld,run}` |
 | Julia depot | `JULIA_DEPOT_PATH=juELM-scratch/julia-depot` (D8). `~/.julia` is already 7.9 GB on a 98%-full disk. |
 | Reference data (reused) | `jELM-scratch/cases/*.a899004464.baseline` (h1 half-hourly, h0, restarts), `jELM-scratch/windows/*/*.elmdiag.bin` (2-day kernel records), `jELM-scratch/coupler_reference/`, `jELM-scratch/inputs/` |
@@ -54,7 +54,7 @@ unit in the scope, with documented quirks (`jELM .../docs/potential-elm-bugs.md`
 
 ```
 E3SM (Fortran)                                  JuliaELM (submodule)
-components/juelm/                               include/juliaelm.h        C API (kELM-style)
+components/juliaelm/                               include/juliaelm.h        C API (kELM-style)
   cime_config/  buildnml, buildlib_cmake,       include/juliaelm_mod.F90  Fortran bindings (iso_c_binding)
                 config_component.xml,           csrc/juliaelm_embed.c     starts libjulia, gets entry points
                 config_compsets.xml, ...        src/JuliaELM.jl           the package
@@ -117,7 +117,7 @@ Each step ends with a commit (in the library and/or E3SM) and a STATUS update. E
 are what make a step "done".
 
 ### J0 Setup
-1. Clone `e3sm-juelm` on Lacie, check out `bishtgautam/lnd/juelm`, and update the submodules
+1. Clone `e3sm-juelm` on Lacie, check out `bishtgautam/lnd/juliaelm`, and update the submodules
    (reuse objects from the existing clones with `--reference` to save space).
 2. Move the Julia depot to Lacie. Pin Julia 1.12.x in `Project.toml` `[compat]` and commit the Manifest.
 3. Create the `JuliaELM` skeleton:
@@ -136,7 +136,7 @@ ELM `I1850ELM` 1x1_brazil case on Lacie (a toolchain sanity check).
    - start-up and first-call latency;
    - FPE trapping on and off;
    - Julia's signal handling under Open MPI (`--handle-signals`).
-2. Add the `components/juelm` skeleton, copied from jELM:
+2. Add the `components/juliaelm` skeleton, copied from jELM:
    - `cime_config/*`, `lnd_comp_mct.F90`, `juliaelmMod.F90`, `juliaelm_cpl_indices.F90`;
    - export zero or constant fluxes;
    - compsets `I1850JULIAELM` and `IJULIAELM`;

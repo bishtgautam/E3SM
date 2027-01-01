@@ -2,14 +2,13 @@
 
 JuliaELM is a third alternate LND component (`COMP_LND=juliaelm`), a Julia port of ELM
 satellite phenology. The Julia package is the submodule `external_models/juliaELM`
-(`git@github.com:bishtgautam/JuELM.git`, private); this directory holds only what
+(`git@github.com:bishtgautam/JuliaELM.git`, private); this directory holds only what
 belongs to E3SM. It mirrors `components/jelm` of branch `bishtgautam/lnd/jelm`.
 
 Naming: `juliaelm` in lowercase (component, files, namelist, compsets), `JuliaELM`
 capitalized (package, prose), `juliaELM` for the submodule's folder. It was called JuELM until
-2027-01-01. Still under the old name: this directory (`components/juelm`, to be renamed
-later), the E3SM branch, the GitHub repository (the owner renames it to `juliaELM`, then
-`.gitmodules` follows), and folders, cases and runs made before, such as `$PSCRATCH/juelm`.
+2027-01-01. Still under the old name: folders, cases and runs made before, such as
+`$PSCRATCH/juelm`, and the laptop's `juELM-scratch`.
 Cases made before do not build or run with this code: make new ones. Restart files still can be read.
 
 ## Where things are — read this first
@@ -29,7 +28,7 @@ commit message, never in STATUS.
 Everything is on the Lacie drive, `juELM-scratch` = 
 `/Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch`:
 
-- `e3sm-juelm/`: this E3SM clone (branch `bishtgautam/lnd/juelm`, from `a899004464`).
+- `e3sm-juelm/`: this E3SM clone (branch `bishtgautam/lnd/juliaelm`, from `a899004464`).
   The JuliaELM submodule in it is the only working copy of the Julia code.
 - `env.sh`: source it first. Julia 1.12.6 (`julia/julia-1.12.6`, a copy, so
   `~/.julia` is not used), `JULIA_DEPOT_PATH=julia-depot`, the PATH without Homebrew

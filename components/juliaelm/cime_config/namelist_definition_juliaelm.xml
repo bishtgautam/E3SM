@@ -197,7 +197,7 @@
     <desc>Folder of the JuliaELM package (its Project.toml) that the run loads. Point it at
       another checkout to run other Julia code without rebuilding e3sm.exe; that
       checkout's packages must be installed in the depot.</desc>
-    <values><value>$SRCROOT/components/juelm/external_models/juliaELM</value></values>
+    <values><value>$SRCROOT/components/juliaelm/external_models/juliaELM</value></values>
   </entry>
 
   <entry id="juliaelm_depot">

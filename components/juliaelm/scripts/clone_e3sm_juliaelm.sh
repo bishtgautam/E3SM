@@ -1,11 +1,11 @@
 #!/bin/bash
 # Make juELM-scratch/e3sm-juelm: a clone of the laptop's e3sm-elmxx on branch
-# bishtgautam/lnd/juelm (E3SM a899004464), with the submodules an ELM/juliaelm case needs.
+# bishtgautam/lnd/juliaelm (E3SM a899004464), with the submodules an ELM/juliaelm case needs.
 set -exo pipefail
 S=/Volumes/Lacie_GB/PNNL/for_data_transfer/e3sm/elmpy/juELM-scratch
 SRC=/Users/gautam.bisht/projects/e3sm/elmpy/e3sm-elmxx
 cd $S
-git clone --branch bishtgautam/lnd/juelm $SRC e3sm-juelm
+git clone --branch bishtgautam/lnd/juliaelm $SRC e3sm-juelm
 cd e3sm-juelm
 git remote rename origin laptop
 git remote add origin git@github.com:E3SM-Project/E3SM.git

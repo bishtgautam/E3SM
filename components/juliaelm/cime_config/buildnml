@@ -34,7 +34,7 @@ def buildnml(case, caseroot, compname):
 
     infile = os.path.join(confdir, "namelist_infile")
     create_namelist_infile(case, os.path.join(caseroot, "user_nl_juliaelm"), infile)
-    here = os.path.join(case.get_value("SRCROOT"), "components", "juelm", "cime_config")
+    here = os.path.join(case.get_value("SRCROOT"), "components", "juliaelm", "cime_config")
     nmlgen = NamelistGenerator(case, [os.path.join(here, "namelist_definition_juliaelm.xml")])
     nmlgen.init_defaults([infile], {"lnd_grid": case.get_value("LND_GRID")})
     expect(nmlgen.get_value("fsurdat").strip("'\" "),

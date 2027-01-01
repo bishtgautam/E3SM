@@ -8,7 +8,7 @@
 #   CASE_SUFFIX=test ./brazil_juliaelm.sh                  # another case name
 #   FSURDAT=/path/surfdata.nc CASE_SUFFIX=urban100 ./brazil_juliaelm.sh   # another surface file
 #
-# This checkout (e3sm-elmxx) has no components/juelm, so the case is built from the
+# This checkout (e3sm-elmxx) has no components/juliaelm, so the case is built from the
 # e3sm-juelm clone, and case, build and output go to the Lacie drive. Julia, its package
 # depot and JuliaELM itself are set up by juELM-scratch/env.sh.
 set -eo pipefail
@@ -30,7 +30,7 @@ CASE_DIR=${CASE_DIR:-${JULIAELM_SCRATCH}/cases}
 STOP_OPTION=${STOP_OPTION:-ndays}
 STOP_N=${STOP_N:-5}
 
-[ -d "${SRC_DIR}/components/juelm" ] || { echo "No components/juelm in ${SRC_DIR}"; exit 1; }
+[ -d "${SRC_DIR}/components/juliaelm" ] || { echo "No components/juliaelm in ${SRC_DIR}"; exit 1; }
 
 cd "${SRC_DIR}"
 GIT_HASH=`git log -n 1 --format=%h`

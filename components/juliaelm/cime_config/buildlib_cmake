@@ -32,7 +32,7 @@ def buildlib(bldroot, installpath, case):
     julia    = case.get_value("JULIAELM_JULIA")
     depot    = case.get_value("JULIAELM_DEPOT")
     confdir  = os.path.join(case.get_value("CASEBUILD"), "juliaelmconf")
-    juliaelm = os.path.join(srcroot, "components", "juelm", "external_models", "juliaELM")
+    juliaelm = os.path.join(srcroot, "components", "juliaelm", "external_models", "juliaELM")
     expect(os.path.isfile(os.path.join(juliaelm, "Project.toml")),
            "No JuliaELM at {}: run git submodule update --init {}".format(juliaelm, juliaelm))
 
@@ -64,8 +64,8 @@ def buildlib(bldroot, installpath, case):
 
     with open(os.path.join(confdir, "Filepath"), "w") as fd:
         fd.write("{0}/SourceMods/src.juliaelm\n"
-                 "{1}/components/juelm/src/main\n"
-                 "{1}/components/juelm/src/cpl\n"
+                 "{1}/components/juliaelm/src/main\n"
+                 "{1}/components/juliaelm/src/cpl\n"
                  "{2}/csrc\n"
                  "{2}/include\n".format(caseroot, srcroot, juliaelm))
     with open(os.path.join(confdir, "CIME_cppdefs"), "w") as fd:

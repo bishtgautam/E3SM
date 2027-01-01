@@ -342,7 +342,7 @@ macro(build_model COMP_CLASS COMP_NAME)
       endif()
       if (COMP_NAME STREQUAL "juliaelm")
         # JuliaELM is Julia, run inside this executable through libjulia.
-        # components/juelm/cime_config/buildlib_cmake asks JULIAELM_JULIA for its headers and
+        # components/juliaelm/cime_config/buildlib_cmake asks JULIAELM_JULIA for its headers and
         # library and writes them to this file. libjulia is found through the rpath.
         include(${MODELCONF_DIR}/juliaelm_julia.cmake)
         target_include_directories(${TARGET_NAME} PRIVATE ${JULIAELM_JULIA_INCLUDE_DIR})

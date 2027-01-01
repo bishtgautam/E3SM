@@ -5,12 +5,12 @@
 
 ## Current stage: **J12: all kinds of land run on several GPUs and nodes, tuned on urban 1k; good enough for now (owner, 2026-12-31)**
 
-Branches: E3SM `bishtgautam/lnd/juelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
+Branches: E3SM `bishtgautam/lnd/juliaelm` (from `a899004464`, the fork point of kELM, kelm-v1.0 and
 jELM) in the clone `juELM-scratch/e3sm-juelm`, pushed to `laptop` and to
-the owner's fork `bishtgautam` on GitHub (2026-12-31); JuliaELM `main` on `bishtgautam/JuELM` (private) at
+the owner's fork `bishtgautam` on GitHub (2026-12-31); JuliaELM `main` on `bishtgautam/JuliaELM` (private) at
 `2ea5499`; the submodule is at `a8241c2` of JuliaELM branch `elm-fixes`: GPU stage 1 (steps with fixed-size arrays, answers
 bit for bit), the urban start light bug, and the options below.
-Since 2027-01-01 (rename from JuELM) the submodule is at `9cc9267` of branch `juliaelm`, from `6bee59b` of `balance-checks`.
+Since 2027-01-01 (rename from JuELM) the submodule is at `4cb81fc` of branch `juliaelm`, from `6bee59b` of `balance-checks`.
 Checked against the old code on Perlmutter: 1x1_brazil 2 days (coupler fields, h1, restart) and January of the
 f09 stock grid on a CPU node and on 4 GPUs (h0) bit for bit; the new code continues from an old restart file
 bit for bit. GPU package: `$PSCRATCH/juelm/gpu-env-juliaelm` (source `gpu-src-juliaelm`); the old `gpu-env` serves old cases.
@@ -19,9 +19,9 @@ bit for bit. GPU package: `$PSCRATCH/juelm/gpu-env-juliaelm` (source `gpu-src-ju
 
 | ID | Question | Decision |
 |---|---|---|
-| D1 | Name | ✅ `juliaelm` in lowercase (component, compset `I1850JULIAELM`, namelist `juliaelm_inparm`), `JuliaELM` when capitalized (package, prose); renamed from `juelm`/`JuELM` by the owner, 2027-01-01. `components/juelm` follows later |
+| D1 | Name | ✅ `juliaelm` in lowercase (component, compset `I1850JULIAELM`, namelist `juliaelm_inparm`), `JuliaELM` when capitalized (package, prose); renamed from `juelm`/`JuELM` by the owner, 2027-01-01 |
 | D2 | Where the E3SM checkout lives | ✅ separate clone, `juELM-scratch/e3sm-juelm` on Lacie |
-| D3 | GitHub repo for the library | ✅ `git@github.com:bishtgautam/JuELM.git` (private, created by the owner 2026-12-29); submodule `components/juelm/external_models/juliaELM` |
+| D3 | GitHub repo for the library | ✅ `git@github.com:bishtgautam/JuliaELM.git` (private, created by the owner 2026-12-29); submodule `components/juliaelm/external_models/juliaELM` |
 | D4 | Dust, TOP and fineTOP | ✅ at the end of local development (J9), after mixed cells |
 | D5 | Order of platforms | ✅ CPU and everything else locally first (J0–J10); then Perlmutter CPU (J11); then Perlmutter GPU (J12) |
 | D6 | Embedding | ✅ (in use) libjulia + `@cfunction` table; sysimage or compiled library in J10 |
@@ -39,7 +39,7 @@ Legend: ⬜ not started · 🟨 in progress · ✅ done · ⛔ blocked
 | J0.3 | `JuliaELM` skeleton loads | ✅ | JuliaELM `7994f81`; `Pkg.test` 15/15 |
 | J0.4 | ELM I1850ELM 1x1_brazil builds from the clone | ✅ | 5 days, cpl history every step: 72 land fields × 240 steps identical to `jELM-scratch/coupler_reference/1x1_brazil` (`tools/compare_cpl.jl`) |
 | J1.1 | C API, embedding shim and Fortran module; standalone Fortran+MPI test (1 and 4 ranks) | ✅ | ctest on 1, 2, 4 ranks with `-ffpe-trap`: same checksum, restart bit for bit. Start Julia + load JuliaELM 1.2 s, init 0.3 s, first step ~0.1 s, later steps 6-7 ms (placeholder) |
-| J1.2 | `components/juelm` skeleton and registration | ✅ | compsets `I1850JULIAELM`, `IJULIAELM`; build 152 s |
+| J1.2 | `components/juliaelm` skeleton and registration | ✅ | compsets `I1850JULIAELM`, `IJULIAELM`; build 152 s |
 | J1.3 | `brazil_juliaelm.sh`; 5-day coupled run with dummy fluxes | ✅ | 1x1_brazil 5 days OK. 7 cells (`scripts/run_cells7.sh`): 1, 3, 7 ranks identical (72 fields × 96 steps), and 1 day + 1 day from restart identical to 2 days |
 | J2 | Infrastructure: params, surface, subgrid, init, DATM reader, elmdiag replay harness, standalone driver | ✅ | JuliaELM `796c1f4`, `Pkg.test` 153/153. Against records of brazil_wet and wrussia_winter: soil properties, layers, micro_sigma, h2osfc_thresh, root fractions within 1e-14; DATM Qian forcing (orbit, bilinear map, linear/nearest/coszen interpolation, CLMNCEP derivations) within 1e-14 (solar 1e-10 W/m2) over all 96 steps; site parameters and the finidat state equal ELM's step-0 inputs bit for bit (exit criterion). Standalone driver and history writer done in J3f (`driver/run_site.jl`, `write_history`) |
 | J3a | Albedo, SNICAR, radiation, SP phenology | ✅ | JuliaELM `2a920af`..`c7206a0`: TwoStream within 1e-11 (with snow on the canopy), SurfaceRadiation and CanopySunShadeFractions 1e-10, SNICAR-AD albedo and absorption 3e-14 (kELM's 1x1_glc probe record), grain ageing, SP phenology exact from the first albedo step |
