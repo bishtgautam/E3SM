@@ -4,8 +4,8 @@
 
   <entry id="fatmlndfrc">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Land domain file. Set by LND_DOMAIN_PATH and LND_DOMAIN_FILE.</desc>
     <values><value>$LND_DOMAIN_PATH/$LND_DOMAIN_FILE</value></values>
@@ -13,8 +13,8 @@
 
   <entry id="fsurdat">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>ELM surface data on the land grid.</desc>
     <values>
@@ -27,8 +27,8 @@
 
   <entry id="paramfile">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>ELM plant and soil parameters.</desc>
     <values>
@@ -39,8 +39,8 @@
 
   <entry id="fsnowoptics">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Optical properties of snow and aerosols (SNICAR).</desc>
     <values><value>lnd/clm2/snicardata/snicar_optics_5bnd_mam_c160322.nc</value></values>
@@ -48,8 +48,8 @@
 
   <entry id="fsnowaging">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Growth of snow grains (SNICAR).</desc>
     <values><value>lnd/clm2/snicardata/snicar_drdt_bst_fit_60_c070416.nc</value></values>
@@ -57,34 +57,34 @@
 
   <entry id="co2_ppmv">
     <type>real</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Atmospheric CO2 [ppmv].</desc>
     <values><value>$CCSM_CO2_PPMV</value></values>
   </entry>
 
   <entry id="hist_nsteps">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Steps between history records if hist_monthly is .false.; 0 for none.</desc>
     <values><value>48</value></values>
   </entry>
 
   <entry id="hist_monthly">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>History of monthly means, one file per month, in place of records every hist_nsteps.</desc>
     <values><value>.true.</value></values>
   </entry>
 
   <entry id="hist_by_land">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>.false. for the history fields that ELM writes by default, by grid cell, with ELM's
-      names, units and averaging. They are always means. .true. for jELM's own fields by kind of
+      names, units and averaging. They are always means. .true. for jaxELM's own fields by kind of
       land and patch; with BGC there are only these.</desc>
     <values>
       <value>.false.</value>
@@ -94,16 +94,16 @@
 
   <entry id="hist_ndens">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>1 for double and 2 for single precision, if hist_by_land is .false.</desc>
     <values><value>2</value></values>
   </entry>
 
   <entry id="hist_means">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>With hist_by_land, history of means over each hist_nsteps, in place of instantaneous
       values. Step 0 is a record of its own, as in ELM.</desc>
     <values><value>.false.</value></values>
@@ -111,8 +111,8 @@
 
   <entry id="hist_fields">
     <type>char(300)</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Fields to write to history, by their names in the file; all if empty. Without
       hist_by_land, names that begin with + are written besides the default ones.</desc>
     <values><value></value></values>
@@ -120,8 +120,8 @@
 
   <entry id="use_finetop_rad">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Light on sloping terrain at the scale of the grid cell (fineTOP), as in ELM.
       The surface data must have the terrain fields.</desc>
     <values><value>.false.</value></values>
@@ -129,8 +129,8 @@
 
   <entry id="use_top_solar_rad">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Light among mountains within a grid cell (TOP), as in ELM. The surface data must
       have the terrain fields. Not together with use_finetop_rad.</desc>
     <values><value>.false.</value></values>
@@ -138,8 +138,8 @@
 
   <entry id="use_bgc">
     <type>logical</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>Carbon, nitrogen and phosphorus cycles and methane, as in ELM's CNPRDCTCBC compsets.
       Set by the compset. Not together with use_finetop_rad.</desc>
     <values>
@@ -150,8 +150,8 @@
 
   <entry id="spinup_state">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <desc>1 for accelerated spinup of the carbon and nutrient cycles, else 0.</desc>
     <values>
       <value>0</value>
@@ -160,9 +160,9 @@
 
   <entry id="finidat">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
-    <desc>Restart file of jELM (*.jelm.r.*.nc) from which a new run starts; blank for a cold
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
+    <desc>Restart file of jaxELM (*.jaxelm.r.*.nc) from which a new run starts; blank for a cold
       start. Only with use_bgc. If the file is from accelerated spinup and spinup_state is 0,
       the soil and wood pools are scaled up as in ELM. The accelerated run must have
       reached year 40.</desc>
@@ -173,8 +173,8 @@
 
   <entry id="fsoilordercon" skip_default_entry="true">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
     <input_pathname>abs</input_pathname>
     <desc>Phosphorus parameters by soil order, for use_bgc.</desc>
     <values>
@@ -184,8 +184,8 @@
 
   <entry id="stream_fldfilename_ndep">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <input_pathname>abs</input_pathname>
     <desc>File of nitrogen deposition, for use_bgc.</desc>
     <values>
@@ -195,8 +195,8 @@
 
   <entry id="stream_year_first_ndep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>First year of nitrogen deposition to use.</desc>
     <values>
       <value>1850</value>
@@ -206,8 +206,8 @@
 
   <entry id="stream_year_last_ndep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Last year of nitrogen deposition to use.</desc>
     <values>
       <value>1850</value>
@@ -217,8 +217,8 @@
 
   <entry id="model_year_align_ndep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Model year of the first year of nitrogen deposition.</desc>
     <values>
       <value>1</value>
@@ -227,8 +227,8 @@
 
   <entry id="ndepmapalgo">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>How nitrogen deposition is mapped to the land grid; as ELM, the nearest value at single points.</desc>
     <values>
       <value>bilinear</value>
@@ -245,8 +245,8 @@
 
   <entry id="stream_fldfilename_pdep">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <input_pathname>abs</input_pathname>
     <desc>File of phosphorus deposition, for use_bgc.</desc>
     <values>
@@ -256,8 +256,8 @@
 
   <entry id="stream_year_first_pdep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>First year of phosphorus deposition to use.</desc>
     <values>
       <value>2000</value>
@@ -266,8 +266,8 @@
 
   <entry id="stream_year_last_pdep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Last year of phosphorus deposition to use.</desc>
     <values>
       <value>2000</value>
@@ -276,8 +276,8 @@
 
   <entry id="model_year_align_pdep">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Model year of the first year of phosphorus deposition.</desc>
     <values>
       <value>1</value>
@@ -286,8 +286,8 @@
 
   <entry id="pdepmapalgo">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>How phosphorus deposition is mapped to the land grid; as ELM, the nearest value at single points.</desc>
     <values>
       <value>bilinear</value>
@@ -304,8 +304,8 @@
 
   <entry id="stream_fldfilename_popdens">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <input_pathname>abs</input_pathname>
     <desc>File of population density, for use_bgc.</desc>
     <values>
@@ -315,8 +315,8 @@
 
   <entry id="stream_year_first_popdens">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>First year of population density to use.</desc>
     <values>
       <value>1850</value>
@@ -325,8 +325,8 @@
 
   <entry id="stream_year_last_popdens">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Last year of population density to use.</desc>
     <values>
       <value>1850</value>
@@ -335,8 +335,8 @@
 
   <entry id="model_year_align_popdens">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Model year of the first year of population density.</desc>
     <values>
       <value>1</value>
@@ -345,8 +345,8 @@
 
   <entry id="popdensmapalgo">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>How population density is mapped to the land grid; as ELM, the nearest value at single points.</desc>
     <values>
       <value>bilinear</value>
@@ -363,8 +363,8 @@
 
   <entry id="stream_fldfilename_lightng">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <input_pathname>abs</input_pathname>
     <desc>File of lightning, for use_bgc.</desc>
     <values>
@@ -374,8 +374,8 @@
 
   <entry id="stream_year_first_lightng">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>First year of lightning to use.</desc>
     <values>
       <value>1</value>
@@ -384,8 +384,8 @@
 
   <entry id="stream_year_last_lightng">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Last year of lightning to use.</desc>
     <values>
       <value>1</value>
@@ -394,8 +394,8 @@
 
   <entry id="model_year_align_lightng">
     <type>integer</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>Model year of the first year of lightning.</desc>
     <values>
       <value>1</value>
@@ -404,8 +404,8 @@
 
   <entry id="lightngmapalgo">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_streams</group>
+    <category>jaxelm</category>
+    <group>jaxelm_streams</group>
     <desc>How lightning is mapped to the land grid; as ELM, the nearest value at single points.</desc>
     <values>
       <value>bilinear</value>
@@ -420,18 +420,18 @@
     </values>
   </entry>
 
-  <entry id="jelm_python" skip_default_entry="true">
+  <entry id="jaxelm_python" skip_default_entry="true">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
-    <desc>Python interpreter. Set by JELM_PYTHON; change it there and rebuild.</desc>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
+    <desc>Python interpreter. Set by JaxELM_PYTHON; change it there and rebuild.</desc>
   </entry>
 
-  <entry id="jelm_path">
+  <entry id="jaxelm_path">
     <type>char</type>
-    <category>jelm</category>
-    <group>jelm_inparm</group>
-    <desc>Folder that holds the jelm Python package.</desc>
+    <category>jaxelm</category>
+    <group>jaxelm_inparm</group>
+    <desc>Folder that holds the jaxelm Python package.</desc>
     <values><value>$SRCROOT/components/jelm/external_models/jelm</value></values>
   </entry>
 

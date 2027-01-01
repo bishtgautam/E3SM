@@ -1,10 +1,10 @@
-module jelmBgcStreamsMod
+module jaxelmBgcStreamsMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
   ! The four files that the carbon and nutrient cycles read through a run:
   ! deposition of nitrogen and phosphorus, population and lightning.
-  ! They go through E3SM's stream library with ELM's settings, so that jELM
+  ! They go through E3SM's stream library with ELM's settings, so that jaxELM
   ! gets the values ELM gets. Structured after kELM's kelmBgcStreamsMod.
   ! ELM: ndepStreamMod, pdepStreamMod, FireDataBaseType
   !-----------------------------------------------------------------------
@@ -14,18 +14,18 @@ module jelmBgcStreamsMod
   use shr_strdata_mod, only : shr_strdata_type, shr_strdata_create, shr_strdata_print, &
                               shr_strdata_advance
   use mct_mod        , only : mct_gsMap, mct_gGrid
-  use jelmMod        , only : mpicom_lnd, masterproc, ncell, ni, nj
+  use jaxelmMod      , only : mpicom_lnd, masterproc, ncell, ni, nj
 
   implicit none
   save
   private
 
-  public :: jelm_streams_init, jelm_streams_advance
+  public :: jaxelm_streams_init, jaxelm_streams_advance
 
-  ! In the order of SUPPLY in jelm/coupled.py
+  ! In the order of SUPPLY in jaxelm/coupled.py
   integer, parameter :: nstream = 4
   character(len=*), parameter :: labels(nstream) = &
-       ['jelmndep', 'jelmpdep', 'jelmhdm ', 'jelmlnfm']
+       ['jaxelmndep', 'jaxelmpdep', 'jaxelmhdm ', 'jaxelmlnfm']
   character(len=*), parameter :: fields(nstream) = &
        ['NDEP_year', 'PDEP_year', 'hdm      ', 'lnfm     ']
   character(len=*), parameter :: in_time(nstream) = &    ! interpolation
@@ -41,7 +41,7 @@ module jelmBgcStreamsMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine jelm_streams_init(lndid, gsMap, dom, calendar)
+  subroutine jaxelm_streams_init(lndid, gsMap, dom, calendar)
     !
     ! gsMap, dom: the coupler's description of the land cells
     !
@@ -57,7 +57,7 @@ contains
     integer :: stream_year_first_pdep, stream_year_last_pdep, model_year_align_pdep
     integer :: stream_year_first_popdens, stream_year_last_popdens, model_year_align_popdens
     integer :: stream_year_first_lightng, stream_year_last_lightng, model_year_align_lightng
-    namelist /jelm_streams/ &
+    namelist /jaxelm_streams/ &
          stream_fldfilename_ndep, stream_fldfilename_pdep, &
          stream_fldfilename_popdens, stream_fldfilename_lightng, &
          ndepmapalgo, pdepmapalgo, popdensmapalgo, lightngmapalgo, &
@@ -72,9 +72,9 @@ contains
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('jELM: cannot open lnd_in')
-    read(unit, nml=jelm_streams, iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('jELM: cannot read jelm_streams in lnd_in')
+    if (ierr /= 0) call shr_sys_abort('jaxELM: cannot open lnd_in')
+    read(unit, nml=jaxelm_streams, iostat=ierr)
+    if (ierr /= 0) call shr_sys_abort('jaxELM: cannot read jaxelm_streams in lnd_in')
     close(unit)
 
     files(1) = stream_fldfilename_ndep
@@ -99,13 +99,13 @@ contains
             fldListFile=trim(fields(k)), fldListModel=trim(fields(k)), fillalgo='none', &
             mapalgo=trim(maps(k)), tintalgo=trim(in_time(k)), calendar=calendar, &
             taxmode=trim(outside(k)))
-       if (masterproc) call shr_strdata_print(streams(k), 'jELM '//trim(fields(k)))
+       if (masterproc) call shr_strdata_print(streams(k), 'jaxELM '//trim(fields(k)))
     end do
 
-  end subroutine jelm_streams_init
+  end subroutine jaxelm_streams_init
 
   !-----------------------------------------------------------------------
-  subroutine jelm_streams_advance(ymd, tod, supply)
+  subroutine jaxelm_streams_advance(ymd, tod, supply)
     !
     ! Values for the step that ends at this date and second.
     !
@@ -118,6 +118,6 @@ contains
        supply(k,:) = streams(k)%avs(1)%rAttr(1,1:ncell) / seconds(k)
     end do
 
-  end subroutine jelm_streams_advance
+  end subroutine jaxelm_streams_advance
 
-end module jelmBgcStreamsMod
+end module jaxelmBgcStreamsMod

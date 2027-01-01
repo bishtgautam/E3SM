@@ -6,17 +6,17 @@
 
   <entry id="COMP_LND">
     <type>char</type>
-    <valid_values>jelm</valid_values>
-    <default_value>jelm</default_value>
+    <valid_values>jaxelm</valid_values>
+    <default_value>jaxelm</default_value>
     <group>case_comp</group>
     <file>env_case.xml</file>
     <desc>Name of land component</desc>
   </entry>
 
-  <entry id="JELM_PYTHON">
+  <entry id="JaxELM_PYTHON">
     <type>char</type>
     <default_value>python3</default_value>
-    <group>build_component_jelm</group>
+    <group>build_component_jaxelm</group>
     <file>env_build.xml</file>
     <desc>Python interpreter with jax and netCDF4, such as the bin/python of a virtual
       environment. e3sm.exe links its library, and uses its packages when it runs.
@@ -26,20 +26,20 @@
   <entry id="ELM_USRDAT_NAME">
     <type>char</type>
     <default_value>UNSET</default_value>
-    <group>run_component_jelm</group>
+    <group>run_component_jaxelm</group>
     <file>env_run.xml</file>
     <desc>Dataset name for the ELM_USRDAT grid. It keeps ELM's name because
       cime_config/config_grids.xml uses it to find the domain file.</desc>
   </entry>
 
   <description>
-    <desc compset="_JELM">JAX port of the E3SM land model (vegetation, lake, urban and glacier; satellite phenology; TOP and fineTOP radiation):</desc>
-    <desc compset="_JELM%CNPRDCTCBC">with carbon, nitrogen and phosphorus cycles and methane:</desc>
+    <desc compset="_JaxELM">JAX port of the E3SM land model (vegetation, lake, urban and glacier; satellite phenology; TOP and fineTOP radiation):</desc>
+    <desc compset="_JaxELM%CNPRDCTCBC">with carbon, nitrogen and phosphorus cycles and methane:</desc>
   </description>
 
   <help>
-    JELM is the differentiable JAX port of the E3SM Land Model. Like ELM, its namelist
-    file is lnd_in; set variables of group jelm_inparm in user_nl_jelm.
+    JaxELM is the differentiable JAX port of the E3SM Land Model. Like ELM, its namelist
+    file is lnd_in; set variables of group jaxelm_inparm in user_nl_jaxelm.
   </help>
 
 </definitions_variables>

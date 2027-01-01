@@ -3,7 +3,7 @@
   <grid name="any">
     <mach name="any">
       <pes pesize="any" compset="any">
-        <comment>jelm: 1-node default for any grid,mach,compset</comment>
+        <comment>jaxelm: 1-node default for any grid,mach,compset</comment>
         <ntasks>
           <ntasks_atm>-1</ntasks_atm>
           <ntasks_lnd>-1</ntasks_lnd>

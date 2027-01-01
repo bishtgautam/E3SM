@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 
 """
-Prepare the build of the jELM component: its source folders, and how to compile
+Prepare the build of the jaxELM component: its source folders, and how to compile
 against and link the Python that will run the model.
 """
 import json, os, subprocess, sys
@@ -18,7 +18,7 @@ from CIME.utils    import expect
 
 logger = logging.getLogger(__name__)
 
-# Run by JELM_PYTHON: fails without the packages, else prints its headers and library.
+# Run by JaxELM_PYTHON: fails without the packages, else prints its headers and library.
 _QUESTION = """
 import json, os, sysconfig
 import jax, netCDF4
@@ -38,28 +38,28 @@ def buildlib(bldroot, installpath, case):
 ###############################################################################
     caseroot = case.get_value("CASEROOT")
     srcroot  = case.get_value("SRCROOT")
-    python   = case.get_value("JELM_PYTHON")
-    confdir  = os.path.join(case.get_value("CASEBUILD"), "jelmconf")
+    python   = case.get_value("JaxELM_PYTHON")
+    confdir  = os.path.join(case.get_value("CASEBUILD"), "jaxelmconf")
 
     asked = subprocess.run([python, "-c", _QUESTION], stdout=subprocess.PIPE,
                            stderr=subprocess.PIPE, universal_newlines=True)
     expect(asked.returncode == 0,
-           "JELM_PYTHON={} cannot import jax and netCDF4:\n{}\nSet it with ./xmlchange "
-           "JELM_PYTHON=<python with jax and netCDF4>".format(python, asked.stderr))
+           "JaxELM_PYTHON={} cannot import jax and netCDF4:\n{}\nSet it with ./xmlchange "
+           "JaxELM_PYTHON=<python with jax and netCDF4>".format(python, asked.stderr))
     answer = json.loads(asked.stdout.splitlines()[-1])
     expect(os.path.exists(answer["library"]),
-           "JELM_PYTHON={} has no shared library to link".format(python))
-    logger.info("jELM: %s, jax %s, %s", python, answer["jax"], answer["library"])
+           "JaxELM_PYTHON={} has no shared library to link".format(python))
+    logger.info("jaxELM: %s, jax %s, %s", python, answer["jax"], answer["library"])
 
     with open(os.path.join(confdir, "Filepath"), "w") as fd:
-        fd.write("{0}/SourceMods/src.jelm\n"
+        fd.write("{0}/SourceMods/src.jaxelm\n"
                  "{1}/components/jelm/src/main\n"
                  "{1}/components/jelm/src/cpl\n".format(caseroot, srcroot))
     with open(os.path.join(confdir, "CIME_cppdefs"), "w") as fd:
         fd.write("")
-    with open(os.path.join(confdir, "jelm_python.cmake"), "w") as fd:
-        fd.write('set(JELM_PYTHON_INCLUDE_DIR "{include}")\n'
-                 'set(JELM_PYTHON_LINK_LIBRARIES "{library}")\n'.format(**answer))
+    with open(os.path.join(confdir, "jaxelm_python.cmake"), "w") as fd:
+        fd.write('set(JaxELM_PYTHON_INCLUDE_DIR "{include}")\n'
+                 'set(JaxELM_PYTHON_LINK_LIBRARIES "{library}")\n'.format(**answer))
 
 ###############################################################################
 def _main_func():

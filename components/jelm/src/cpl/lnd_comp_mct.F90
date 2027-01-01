@@ -2,10 +2,10 @@ module lnd_comp_mct
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! MCT coupling layer for jELM. Structured after components/kelm's.
+  ! MCT coupling layer for jaxELM. Structured after components/kelm's.
   !
   ! The coupler's field lists and arrays go to Python as they are;
-  ! jelm/coupled.py picks the fields it needs by name.
+  ! jaxelm/coupled.py picks the fields it needs by name.
   !-----------------------------------------------------------------------
 
   use esmf
@@ -20,9 +20,9 @@ module lnd_comp_mct
   use shr_file_mod    , only : shr_file_getunit, shr_file_getlogunit, shr_file_getloglevel
   use shr_file_mod    , only : shr_file_setlogunit, shr_file_setloglevel, shr_file_setio
   use perf_mod        , only : t_startf, t_stopf
-  use jelmPythonMod   , only : jelm_py_get_export
-  use jelmMod
-  use jelmBgcStreamsMod, only : jelm_streams_init, jelm_streams_advance
+  use jaxelmPythonMod , only : jaxelm_py_get_export
+  use jaxelmMod
+  use jaxelmBgcStreamsMod, only : jaxelm_streams_init, jaxelm_streams_advance
 
   implicit none
   save
@@ -68,44 +68,44 @@ contains
           iulog = shr_file_getUnit()
           call shr_file_setIO('lnd_modelio.nml'//trim(seq_comm_suffix(LNDID)), iulog)
        end if
-       write(iulog,*) 'jELM land model initialization'
+       write(iulog,*) 'jaxELM land model initialization'
     end if
     call shr_file_setLogUnit(iulog)
 
     call seq_infodata_GetData(infodata, case_name=case_name, start_type=start_type)
     call seq_timemgr_EClockGetData(EClock, calendar=calendar, dtime=dtime, start_ymd=start_ymd)
     if (trim(calendar) /= 'NO_LEAP') &
-         call shr_sys_abort('jELM: needs the NO_LEAP calendar, not '//trim(calendar))
+         call shr_sys_abort('jaxELM: needs the NO_LEAP calendar, not '//trim(calendar))
 
-    call t_startf('jelm_init')
+    call t_startf('jaxelm_init')
     continues = trim(start_type) /= 'startup'
-    call jelm_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, continues, &
+    call jaxelm_init(seq_comm_name(LNDID), case_name, dtime, start_ymd, continues, &
          seq_flds_x2l_fields, seq_flds_l2x_fields)
     if (continues) then
-       call jelm_read_restart(last)
+       call jaxelm_read_restart(last)
        nstep = last + 1
     end if
-    call jelm_open_history(continues)
-    call t_stopf('jelm_init')
+    call jaxelm_open_history(continues)
+    call t_stopf('jaxelm_init')
 
     ! The segments cover the land cells only, but the size is that of the whole grid:
     ! the coupler compares it with the atmosphere's.
     call mct_gsMap_init(gsMap_lnd, cells, mpicom_lnd, LNDID, ncell, ni*nj)
     call lnd_domain_mct(gsMap_lnd, dom_l)
-    if (use_bgc) call jelm_streams_init(LNDID, gsMap_lnd, dom_l, calendar)
+    if (use_bgc) call jaxelm_streams_init(LNDID, gsMap_lnd, dom_l, calendar)
 
     call mct_aVect_init(x2l_l, rList=seq_flds_x2l_fields, lsize=ncell)
     call mct_aVect_zero(x2l_l)
     call mct_aVect_init(l2x_l, rList=seq_flds_l2x_fields, lsize=ncell)
     call mct_aVect_zero(l2x_l)
-    if (jelm_py_get_export(l2x_l%rAttr, size(l2x_l%rAttr)) /= 0) &
-         call shr_sys_abort('jELM: no export at initialization')
+    if (jaxelm_py_get_export(l2x_l%rAttr, size(l2x_l%rAttr)) /= 0) &
+         call shr_sys_abort('jaxELM: no export at initialization')
 
     call seq_infodata_PutData(infodata, lnd_present=.true., lnd_prognostic=.true., &
          lnd_nx=ni, lnd_ny=nj)
 
     if (masterproc) then
-       write(iulog,*) 'jELM: initialized, next step ', nstep
+       write(iulog,*) 'jaxELM: initialized, next step ', nstep
        call shr_sys_flush(iulog)
     end if
     call shr_file_setLogUnit(shrlogunit)
@@ -116,7 +116,7 @@ contains
   !===============================================================================
   subroutine lnd_run_mct(EClock, cdata, x2l_l, l2x_l)
     !
-    ! Advance one coupling interval, which is one jELM step. EClock is at its end.
+    ! Advance one coupling interval, which is one jaxELM step. EClock is at its end.
     ! As ELM, the first call of a cold start runs step 0 and step 1 with the same forcing.
     !
     type(ESMF_Clock), intent(inout) :: EClock
@@ -133,18 +133,18 @@ contains
     call seq_infodata_GetData(infodata, nextsw_cday=next_sw_calday, orb_eccen=orbit(1), &
          orb_obliqr=orbit(2), orb_lambm0=orbit(3), orb_mvelpp=orbit(4))
     call ESMF_ClockGet(EClock, currTime=now, startTime=start, rc=rc)
-    if (rc /= ESMF_SUCCESS) call shr_sys_abort('jELM: ESMF_ClockGet failed')
+    if (rc /= ESMF_SUCCESS) call shr_sys_abort('jaxELM: ESMF_ClockGet failed')
 
     allocate(supply(4, merge(ncell, 0, use_bgc)))
-    call t_startf('jelm_run')
+    call t_startf('jaxelm_run')
     if (nstep == 0) call advance(start)
     call advance(now)
-    call t_stopf('jelm_run')
+    call t_stopf('jaxelm_run')
 
     if (seq_timemgr_RestartAlarmIsOn(EClock)) then
-       call t_startf('jelm_restart')
-       call jelm_write_restart(nstep - 1, ymd, tod)
-       call t_stopf('jelm_restart')
+       call t_startf('jaxelm_restart')
+       call jaxelm_write_restart(nstep - 1, ymd, tod)
+       call t_stopf('jaxelm_restart')
     end if
 
   contains
@@ -154,13 +154,13 @@ contains
       integer :: year, month, day_of_month, day
       call ESMF_TimeGet(time, yy=year, mm=month, dd=day_of_month, s=tod, rc=rc)
       if (rc == ESMF_SUCCESS) call ESMF_TimeGet(time, dayOfYear=day, rc=rc)
-      if (rc /= ESMF_SUCCESS) call shr_sys_abort('jELM: ESMF_TimeGet failed')
+      if (rc /= ESMF_SUCCESS) call shr_sys_abort('jaxELM: ESMF_TimeGet failed')
       ymd = year*10000 + month*100 + day_of_month
-      if (use_bgc) call jelm_streams_advance(ymd, tod, supply)
-      call jelm_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, &
+      if (use_bgc) call jaxelm_streams_advance(ymd, tod, supply)
+      call jaxelm_run(x2l_l%rAttr, l2x_l%rAttr, nstep, ymd, tod, day, next_sw_calday, &
            orbit, supply)
       if (masterproc .and. (nstep == 0 .or. tod == 0)) then
-         write(iulog,'(a,i9,a,i9.8,a,i6)') ' jELM: step ', nstep, ' ends ', ymd, ' ', tod
+         write(iulog,'(a,i9,a,i9.8,a,i6)') ' jaxELM: step ', nstep, ' ends ', ymd, ' ', tod
          call shr_sys_flush(iulog)
       end if
       nstep = nstep + 1
@@ -175,7 +175,7 @@ contains
     type(seq_cdata) , intent(inout) :: cdata
     type(mct_aVect) , intent(inout) :: x2l_l, l2x_l
 
-    call jelm_final()
+    call jaxelm_final()
 
   end subroutine lnd_final_mct
 

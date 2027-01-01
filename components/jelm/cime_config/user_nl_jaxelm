@@ -8,12 +8,12 @@
 ! use_finetop_rad   = .true. for light on sloping terrain at the scale of the grid cell
 ! use_top_solar_rad = .true. for light among mountains within a grid cell
 ! hist_by_land = .false. for ELM's default history fields by grid cell (the default without BGC),
-!               .true. for jELM's own fields by kind of land (the only choice with BGC)
+!               .true. for jaxELM's own fields by kind of land (the only choice with BGC)
 ! hist_fields = fields to write in place of the default, such as 'TG','TSOI'; or besides it,
 !               such as '+LND_FRC_DUST_MBL'. With hist_by_land such as 'TG','glacier_TG'
 ! hist_ndens  = 1 for ELM's fields in double precision
 ! hist_means  = .true. for means over each hist_nsteps in place of single steps, with hist_by_land
 ! spinup_state = 1 for accelerated spinup, in compsets with BGC
-! finidat     = restart file of jELM to start a new run from, in compsets with BGC
-! jelm_path   = folder with the jelm Python package, to run another version of jELM
+! finidat     = restart file of jaxELM to start a new run from, in compsets with BGC
+! jaxelm_path = folder with the jaxelm Python package, to run another version of jaxELM
 !----------------------------------------------------------------------------------

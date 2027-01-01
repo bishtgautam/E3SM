@@ -1,17 +1,17 @@
-module jelmMod
+module jaxelmMod
 
   !-----------------------------------------------------------------------
   ! !DESCRIPTION:
-  ! The parts of jELM that belong to E3SM: namelist, domain, decomposition, the
+  ! The parts of jaxELM that belong to E3SM: namelist, domain, decomposition, the
   ! surface file, and restart and history across ranks. The land model itself is Python
-  ! (jelm/coupled.py), reached through jelmPythonMod.
+  ! (jaxelm/coupled.py), reached through jaxelmPythonMod.
   !-----------------------------------------------------------------------
 
   use shr_kind_mod , only : r8 => shr_kind_r8, CL => shr_kind_CL, CXX => shr_kind_CXX
   use shr_sys_mod  , only : shr_sys_abort, shr_sys_flush
   use shr_pio_mod  , only : shr_pio_getiosys, shr_pio_getiotype
   use iso_c_binding, only : c_null_char
-  use jelmPythonMod
+  use jaxelmPythonMod
   use pio
   use mpi
 
@@ -19,8 +19,8 @@ module jelmMod
   save
   private
 
-  public :: jelm_init, jelm_run, jelm_final
-  public :: jelm_write_restart, jelm_read_restart, jelm_open_history
+  public :: jaxelm_init, jaxelm_run, jaxelm_final
+  public :: jaxelm_write_restart, jaxelm_read_restart, jaxelm_open_history
 
   logical , public :: masterproc = .false.
   integer , public :: mpicom_lnd, iam, npes
@@ -45,7 +45,7 @@ module jelmMod
 contains
 
   !-----------------------------------------------------------------------
-  subroutine jelm_init(inst_name, case, dtime, start_ymd, continues, x2l_names, l2x_names)
+  subroutine jaxelm_init(inst_name, case, dtime, start_ymd, continues, x2l_names, l2x_names)
     !
     ! Read the namelist and domain, share out the land cells, and start the model, cold or
     ! from finidat. If this run continues, its restart file is read later.
@@ -56,7 +56,7 @@ contains
     character(len=*), intent(in) :: x2l_names, l2x_names
 
     character(len=CL)  :: fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging
-    character(len=CL)  :: jelm_python, jelm_path, fsoilordercon, finidat
+    character(len=CL)  :: jaxelm_python, jaxelm_path, fsoilordercon, finidat
     real(r8)           :: co2_ppmv
     character(len=CXX) :: options
     logical            :: use_finetop_rad, use_top_solar_rad
@@ -66,10 +66,10 @@ contains
     integer :: unit, ierr, mine, spinup_state, hist_ndens, n, wants
     integer, parameter :: NFACT = 16
     integer :: facts(NFACT), facts_all(NFACT)
-    namelist /jelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
+    namelist /jaxelm_inparm/ fatmlndfrc, fsurdat, paramfile, fsnowoptics, fsnowaging, &
          co2_ppmv, hist_nsteps, hist_monthly, hist_by_land, hist_means, hist_fields, hist_ndens, &
          use_finetop_rad, use_top_solar_rad, &
-         use_bgc, fsoilordercon, spinup_state, finidat, jelm_python, jelm_path
+         use_bgc, fsoilordercon, spinup_state, finidat, jaxelm_python, jaxelm_path
 
     case_name = case
     use_finetop_rad = .false.
@@ -84,31 +84,31 @@ contains
 
     ! Every rank reads the small file itself.
     open(newunit=unit, file='lnd_in', status='old', action='read', iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('jELM: cannot open lnd_in')
-    read(unit, nml=jelm_inparm, iostat=ierr)
-    if (ierr /= 0) call shr_sys_abort('jELM: cannot read jelm_inparm in lnd_in')
+    if (ierr /= 0) call shr_sys_abort('jaxELM: cannot open lnd_in')
+    read(unit, nml=jaxelm_inparm, iostat=ierr)
+    if (ierr /= 0) call shr_sys_abort('jaxELM: cannot read jaxelm_inparm in lnd_in')
     close(unit)
 
     if (continues) finidat = ' '  ! the state comes from the restart file of this run
 
     if (use_finetop_rad .and. use_top_solar_rad) call shr_sys_abort( &
-         'jELM: use_finetop_rad and use_top_solar_rad cannot both be true')
+         'jaxELM: use_finetop_rad and use_top_solar_rad cannot both be true')
     if (use_bgc .and. .not. hist_by_land) call shr_sys_abort( &
-         'jELM: use_bgc needs hist_by_land = .true.')
+         'jaxELM: use_bgc needs hist_by_land = .true.')
     if (use_bgc .and. use_finetop_rad) call shr_sys_abort( &
-         'jELM: use_bgc does not work with use_finetop_rad yet')
+         'jaxELM: use_bgc does not work with use_finetop_rad yet')
 
     call read_domain(inst_name, fatmlndfrc)
     call decompose()
 
     if (masterproc) then
-       write(iulog,*) 'jELM: python       = ', trim(jelm_python)
-       write(iulog,*) 'jELM: source       = ', trim(jelm_path)
-       write(iulog,*) 'jELM: surface data = ', trim(fsurdat)
-       write(iulog,*) 'jELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
-       write(iulog,*) 'jELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
-       write(iulog,*) 'jELM: BGC, spinup    = ', use_bgc, spinup_state
-       if (finidat /= ' ') write(iulog,*) 'jELM: starts from  = ', trim(finidat)
+       write(iulog,*) 'jaxELM: python       = ', trim(jaxelm_python)
+       write(iulog,*) 'jaxELM: source       = ', trim(jaxelm_path)
+       write(iulog,*) 'jaxELM: surface data = ', trim(fsurdat)
+       write(iulog,*) 'jaxELM: land cells   = ', ncell_all, ' of ', ni*nj, ' on ', npes, ' ranks'
+       write(iulog,*) 'jaxELM: fineTOP, TOP   = ', use_finetop_rad, use_top_solar_rad
+       write(iulog,*) 'jaxELM: BGC, spinup    = ', use_bgc, spinup_state
+       if (finidat /= ' ') write(iulog,*) 'jaxELM: starts from  = ', trim(finidat)
        call shr_sys_flush(iulog)
     end if
 
@@ -148,29 +148,29 @@ contains
     do n = 1, size(hist_fields)
        if (hist_fields(n) == ' ') cycle
        if (len_trim(options) + len_trim(hist_fields(n)) + 1 > len(options)) &
-            call shr_sys_abort('jELM: hist_fields is too long')
+            call shr_sys_abort('jaxELM: hist_fields is too long')
        options = trim(options)//trim(hist_fields(n))//','
     end do
 
-    call check(jelm_py_start(trim(jelm_python)//c_null_char, trim(jelm_path)//c_null_char), &
+    call check(jaxelm_py_start(trim(jaxelm_python)//c_null_char, trim(jaxelm_path)//c_null_char), &
          'start')
-    call check(jelm_py_wants_surface(trim(options)//c_null_char, wants), 'wants_surface')
+    call check(jaxelm_py_wants_surface(trim(options)//c_null_char, wants), 'wants_surface')
     if (wants == 1) call give_surface(inst_name, fsurdat)
-    call check(jelm_py_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
+    call check(jaxelm_py_init(trim(options)//c_null_char, ncell, lat_g(cells), lon_g(cells), &
          cells, trim(x2l_names)//c_null_char, trim(l2x_names)//c_null_char, mine), 'init')
     call mpi_allreduce(mine, npatch, 1, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
     if (wants == 1) then
        ! What a rank cannot know without the whole file, such as the kinds of land anywhere
-       call check(jelm_py_local_facts(facts, NFACT), 'local_facts')
+       call check(jaxelm_py_local_facts(facts, NFACT), 'local_facts')
        call mpi_allreduce(facts, facts_all, NFACT, MPI_INTEGER, MPI_MAX, mpicom_lnd, ierr)
-       call check(jelm_py_global_facts(facts_all, NFACT), 'global_facts')
+       call check(jaxelm_py_global_facts(facts_all, NFACT), 'global_facts')
     end if
-    call check(jelm_py_build(npatch, nrestart, nhistory), 'build')
+    call check(jaxelm_py_build(npatch, nrestart, nhistory), 'build')
 
-  end subroutine jelm_init
+  end subroutine jaxelm_init
 
   !-----------------------------------------------------------------------
-  subroutine jelm_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit, supply)
+  subroutine jaxelm_run(x2l, l2x, nstep, ymd, tod, day, next_sw_calday, orbit, supply)
     !
     ! One step, which ends at the given date, seconds and day of the year.
     !
@@ -179,12 +179,12 @@ contains
     integer , intent(in)    :: nstep, ymd, tod, day
     real(r8), intent(in)    :: next_sw_calday
     real(r8), intent(in)    :: orbit(4)
-    real(r8), intent(in)    :: supply(:,:)  ! from jelmBgcStreamsMod; empty without use_bgc
+    real(r8), intent(in)    :: supply(:,:)  ! from jaxelmBgcStreamsMod; empty without use_bgc
 
     real(r8), allocatable :: all_cells(:,:)
     logical :: write_history
 
-    call check(jelm_py_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
+    call check(jaxelm_py_step(x2l, size(x2l), l2x, size(l2x), nstep, ymd, tod, day, &
          next_sw_calday, orbit, supply, size(supply)), 'step')
 
     if (hist_monthly) then
@@ -195,14 +195,14 @@ contains
     end if
     if (write_history) then
        call gather('history', nhistory, all_cells)
-       if (masterproc) call check(jelm_py_add_history(all_cells, size(all_cells), nstep, &
+       if (masterproc) call check(jaxelm_py_add_history(all_cells, size(all_cells), nstep, &
             ymd, tod, day), 'add_history')
     end if
 
-  end subroutine jelm_run
+  end subroutine jaxelm_run
 
   !-----------------------------------------------------------------------
-  subroutine jelm_open_history(continues)
+  subroutine jaxelm_open_history(continues)
     !
     ! Also needed for restarts: the first rank learns the grid of all ranks.
     !
@@ -215,13 +215,13 @@ contains
     allocate(all_cells(merge(ncell_all, 0, masterproc)))
     call mpi_gatherv(cells, ncell, MPI_INTEGER, all_cells, counts, starts, MPI_INTEGER, 0, &
          mpicom_lnd, ierr)
-    if (masterproc) call check(jelm_py_open_history(patches, size(patches), all_cells, &
+    if (masterproc) call check(jaxelm_py_open_history(patches, size(patches), all_cells, &
          lat_g(all_cells), lon_g(all_cells), ncell_all, merge(1, 0, continues)), 'open_history')
 
-  end subroutine jelm_open_history
+  end subroutine jaxelm_open_history
 
   !-----------------------------------------------------------------------
-  subroutine jelm_write_restart(nstep, ymd, tod)
+  subroutine jaxelm_write_restart(nstep, ymd, tod)
 
     integer, intent(in) :: nstep, ymd, tod
     real(r8), allocatable :: all_cells(:,:)
@@ -230,20 +230,20 @@ contains
 
     call gather('restart', nrestart, all_cells)
     if (.not. masterproc) return
-    write(path,'(2a,i4.4,2("-",i2.2),"-",i5.5,a)') trim(case_name), '.jelm.r.', ymd/10000, &
+    write(path,'(2a,i4.4,2("-",i2.2),"-",i5.5,a)') trim(case_name), '.jaxelm.r.', ymd/10000, &
          mod(ymd/100,100), mod(ymd,100), tod, '.nc'
-    call check(jelm_py_save_restart(trim(path)//c_null_char, all_cells, size(all_cells), &
+    call check(jaxelm_py_save_restart(trim(path)//c_null_char, all_cells, size(all_cells), &
          nstep), 'save_restart')
     open(newunit=unit, file='rpointer.lnd', action='write', status='replace')
     write(unit,'(a)') trim(path)
     close(unit)
-    write(iulog,*) 'jELM: wrote restart ', trim(path)
+    write(iulog,*) 'jaxELM: wrote restart ', trim(path)
     call shr_sys_flush(iulog)
 
-  end subroutine jelm_write_restart
+  end subroutine jaxelm_write_restart
 
   !-----------------------------------------------------------------------
-  subroutine jelm_read_restart(nstep)
+  subroutine jaxelm_read_restart(nstep)
     !
     ! Every rank reads its own cells from the file that rpointer.lnd names.
     !
@@ -253,23 +253,23 @@ contains
 
     open(newunit=unit, file='rpointer.lnd', action='read', status='old', iostat=ierr)
     if (ierr == 0) read(unit,'(a)',iostat=ierr) path
-    if (ierr /= 0) call shr_sys_abort('jELM: cannot read rpointer.lnd')
+    if (ierr /= 0) call shr_sys_abort('jaxELM: cannot read rpointer.lnd')
     close(unit)
-    call check(jelm_py_load_restart(trim(path)//c_null_char, nstep), 'load_restart')
-    if (masterproc) write(iulog,*) 'jELM: read restart ', trim(path), ', step ', nstep
+    call check(jaxelm_py_load_restart(trim(path)//c_null_char, nstep), 'load_restart')
+    if (masterproc) write(iulog,*) 'jaxELM: read restart ', trim(path), ', step ', nstep
 
-  end subroutine jelm_read_restart
+  end subroutine jaxelm_read_restart
 
   !-----------------------------------------------------------------------
-  subroutine jelm_final()
-    call check(jelm_py_finish(), 'finish')
-  end subroutine jelm_final
+  subroutine jaxelm_final()
+    call check(jaxelm_py_finish(), 'finish')
+  end subroutine jaxelm_final
 
   !-----------------------------------------------------------------------
   subroutine check(status, what)
     integer         , intent(in) :: status
     character(len=*), intent(in) :: what
-    if (status /= 0) call shr_sys_abort('jELM: Python failed in '//what// &
+    if (status /= 0) call shr_sys_abort('jaxELM: Python failed in '//what// &
          '; its traceback is in the e3sm log')
   end subroutine check
 
@@ -284,7 +284,7 @@ contains
     real(r8) :: mine(nvalue, ncell)
     integer  :: ierr
 
-    call check(jelm_py_pack(kind//c_null_char, mine, size(mine)), 'pack')
+    call check(jaxelm_py_pack(kind//c_null_char, mine, size(mine)), 'pack')
     allocate(all_cells(nvalue, merge(ncell_all, 0, masterproc)))
     call mpi_gatherv(mine, size(mine), MPI_REAL8, all_cells, nvalue*counts, nvalue*starts, &
          MPI_REAL8, 0, mpicom_lnd, ierr)
@@ -297,17 +297,17 @@ contains
     ! Deal out the land cells (mask = 1) one by one, so that each rank gets cells from
     ! everywhere: the time a cell takes depends on its climate and kinds of land.
     !
-    ! On CPUs, jELM's Python computes a cell in the lane mod(index in the grid, from 0; LANES)
+    ! On CPUs, jaxELM's Python computes a cell in the lane mod(index in the grid, from 0; LANES)
     ! of a block. The cells of one lane are dealt out before those of the next one, so that a
     ! rank has equally many in all lanes and its blocks are full. Results don't depend on it.
     !
-    integer, parameter :: LANES = 8   ! as in jelm/numerics.py
+    integer, parameter :: LANES = 8   ! as in jaxelm/numerics.py
     integer :: n, i, first, lane, dealt
     integer, allocatable :: land(:), owner(:)
 
     land = pack([(i, i = 1, ni*nj)], mask_g > 0.5_r8)
     ncell_all = size(land)
-    if (npes > ncell_all) call shr_sys_abort('jELM: more ranks than land cells')
+    if (npes > ncell_all) call shr_sys_abort('jaxELM: more ranks than land cells')
 
     allocate(owner(ncell_all))
     dealt = 0
@@ -334,7 +334,7 @@ contains
   !-----------------------------------------------------------------------
   subroutine give_surface(inst_name, path)
     !
-    ! Read every variable of the surface file and give it to jELM's Python: of a variable by
+    ! Read every variable of the surface file and give it to jaxELM's Python: of a variable by
     ! cell, each rank gets its own cells, so that the file is read once and not by every rank.
     ! Variables by cell have the dimension gridcell, or lsmlat and lsmlon, as in the domain.
     ! All are given as double precision, with their type in the file; text is left out.
@@ -360,7 +360,7 @@ contains
 
     iosys => shr_pio_getiosys(inst_name)
     status = pio_openfile(iosys, file, shr_pio_getiotype(inst_name), trim(path), pio_nowrite)
-    if (status /= PIO_NOERR) call shr_sys_abort('jELM: cannot open '//trim(path))
+    if (status /= PIO_NOERR) call shr_sys_abort('jaxELM: cannot open '//trim(path))
     call pio_seterrorhandling(file, PIO_BCAST_ERROR)
     id_cell = -1
     id_lon = -1
@@ -405,7 +405,7 @@ contains
        by_cell = nown > 0
        if (by_cell) then
           if (product(lens(1:nown)) /= ni*nj) call shr_sys_abort( &
-               'jELM: '//trim(name)//' of the surface file is not on the grid of the domain')
+               'jaxELM: '//trim(name)//' of the surface file is not on the grid of the domain')
           shape_c(1:ndim-nown) = lens(ndim:nown+1:-1)
           ! PIO reads a variable with the record dimension, which is the last, one record at a
           ! time, with a decomposition of the other dimensions.
@@ -449,16 +449,17 @@ contains
                   values((frame-1)*each+1:frame*each), status)
              call check_pio(status, trim(name))
           end do
-          call check(jelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
+          call check(jaxelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
                ndim-nown, number, 1), 'give')
        else if (ndim == 0) then
           call check_pio(pio_get_var(file, varid, one), trim(name))
-          call check(jelm_py_give(trim(name)//c_null_char, [one], 1, shape_c, 0, number, 0), &
+          call check(jaxelm_py_give(trim(name)//c_null_char, [one], 1, shape_c, 0, number, 0), &
                'give')
           cycle
        else
           if (product(int(lens(1:ndim), PIO_OFFSET_KIND)) > MOST) then
-             if (masterproc) write(iulog,*) 'jELM: surface file, not given to jELM: ', trim(name)
+             if (masterproc) write(iulog,*) &
+                  'jaxELM: surface file, not given to jaxELM: ', trim(name)
              cycle
           end if
           allocate(values(product(lens(1:ndim))))
@@ -466,7 +467,7 @@ contains
           call check_pio(pio_get_var(file, varid, start(1:ndim), lens(1:ndim), values), &
                trim(name))
           shape_c(1:ndim) = lens(ndim:1:-1)
-          call check(jelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
+          call check(jaxelm_py_give(trim(name)//c_null_char, values, size(values), shape_c, &
                ndim, number, 0), 'give')
        end if
        deallocate(values)
@@ -477,7 +478,7 @@ contains
     end do
     call pio_closefile(file)
     if (masterproc) then
-       write(iulog,*) 'jELM: surface data read by E3SM for jELM, variables = ', nvar
+       write(iulog,*) 'jaxELM: surface data read by E3SM for jaxELM, variables = ', nvar
        call shr_sys_flush(iulog)
     end if
 
@@ -486,7 +487,7 @@ contains
     subroutine check_pio(error, what)
       integer         , intent(in) :: error
       character(len=*), intent(in) :: what
-      if (error /= PIO_NOERR) call shr_sys_abort('jELM: cannot read '//what//' of '//trim(path))
+      if (error /= PIO_NOERR) call shr_sys_abort('jaxELM: cannot read '//what//' of '//trim(path))
     end subroutine check_pio
 
   end subroutine give_surface
@@ -531,9 +532,9 @@ contains
     subroutine check_pio(error, what)
       integer         , intent(in) :: error
       character(len=*), intent(in) :: what
-      if (error /= PIO_NOERR) call shr_sys_abort('jELM: cannot read '//what//' of '//trim(path))
+      if (error /= PIO_NOERR) call shr_sys_abort('jaxELM: cannot read '//what//' of '//trim(path))
     end subroutine check_pio
 
   end subroutine read_domain
 
-end module jelmMod
+end module jaxelmMod
